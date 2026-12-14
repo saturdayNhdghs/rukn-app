@@ -66,6 +66,30 @@ function toast(msg, type, ms = 3500) {
   t.innerHTML = `<b>${type === 'err' ? '!' : '✓'}</b><span>${esc(msg)}</span>`; t.onclick = () => t.remove();
   document.body.appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400);
 }
+function ask(msg, okText = 'أكمل', danger = false) {
+  return new Promise(res => {
+    const w = document.createElement('div'); w.className = 'sheet-bg';
+    w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-msg">${esc(msg)}</div><div class="btns"><button class="btn ${danger ? 'danger' : 'pri'}" data-k="1">${esc(okText)}</button><button class="btn ghost" data-k="0">إلغاء</button></div></div>`;
+    w.onclick = e => { const k = e.target.dataset.k; if (k !== undefined || e.target === w) { w.classList.add('out'); setTimeout(() => w.remove(), 180); res(k === '1'); } };
+    document.body.appendChild(w);
+  });
+}
+function player(id, kind = 'video') {
+  return `<div class="player" data-ep="${esc(id)}" data-kind="${kind}"><div class="poster"><span class="pbtn" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l12 7-12 7z"/></svg></span><span class="plabel">شغّل الحلقة</span></div></div>`;
+}
+async function mountPlayers() {
+  for (const el of $$('.player')) {
+    const id = el.dataset.ep;
+    media(id, 'thumb.jpg').then(u => { if (u) el.querySelector('.poster').style.backgroundImage = `url(${u})`; });
+    el.onclick = async () => {
+      if (el.querySelector('video')) return;
+      el.querySelector('.plabel').textContent = 'يحمّل…'; el.classList.add('loading');
+      const u = await media(id, 'video.mp4');
+      if (!u) { el.querySelector('.plabel').textContent = 'الفيديو مو موجود'; el.classList.remove('loading'); return; }
+      el.innerHTML = `<video src="${u}" controls playsinline autoplay></video>`;
+    };
+  }
+}
 function celebrate() {
   const cols = [getComputedStyle(document.documentElement).getPropertyValue('--acc'), getComputedStyle(document.documentElement).getPropertyValue('--acc2'), '#FFFFFF'];
   for (let i = 0; i < 36; i++) {
@@ -99,7 +123,11 @@ function b64dec(b64) { const s = atob(b64.replace(/\n/g, '')); const b = new Uin
 async function bufB64(blob) { const b = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 
 async function gh(path, opt = {}) {
-  const r = await fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } });
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), opt.method && opt.method !== 'GET' ? 120000 : 20000);
+  let r;
+  try { r = await fetch(API + path, { ...opt, signal: ctl.signal, headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } }); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'الاتصال بطيء، جرّب مرة ثانية' : 'ما فيه اتصال بالإنترنت'); }
+  finally { clearTimeout(to); }
   if (r.status === 404) return null;
   if (!r.ok) { const t = await r.text(); throw new Error(`GitHub ${r.status}: ${t.slice(0, 160)}`); }
   if (r.status === 204) return true;
@@ -161,17 +189,20 @@ async function media(eid, name) {
 }
 async function dispatch(action, id = '', arg = '', label = '') {
   await gh(`${repo()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id, arg } }) });
-  busy = { action, id, label: label || action, at: Date.now() }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
+  busyHidden = false; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = { action, id, label: label || action, at: Date.now() }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
   showBusy(); pollBusy();
 }
 // expected minutes per job, used for a smooth progress estimate between real step updates
 const EXPECT = { process: 2.5, render: 5, replan: 6, edit: 6, publish: 3, style: 2.5, prepare: 7, topic: 7 };
 const STEP_AR = [[/Set up job|checkout/i, 'يجهّز الجهاز'], [/System packages|setup-python|pip/i, 'يثبّت الأدوات'], [/^Run$/i, 'يشتغل على طلبك'], [/Save data/i, 'يحفظ النتيجة'], [/Post|Complete/i, 'يختم']];
 let prog = { pct: 0, stage: 'بانتظار دوره', steps: 0 };
+let busyHidden = false;
 function showBusy() {
   let el = $('.busy');
-  if (!busy) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.className = 'busy'; el.innerHTML = '<span class="spin"></span><span class="grow"><b class="t"></b><br><small class="s"></small><div class="bar"><i></i></div></span><span class="pct"></span>'; document.body.appendChild(el); }
+  if (!busy || busyHidden) { if (el) el.remove(); return; }
+  const host = $('main'); if (!host) return;
+  if (!el || el.parentNode !== host) { if (el) el.remove(); el = document.createElement('div'); el.className = 'busy'; el.innerHTML = '<span class="spin"></span><span class="grow"><b class="t"></b><br><small class="s"></small><div class="bar"><i></i></div></span><span class="pct"></span><button class="x" aria-label="إخفاء">✕</button>'; host.prepend(el);
+    el.querySelector('.x').onclick = () => { busyHidden = true; el.remove(); toast('أخفيت الشريط، وبيجيك إشعار لما يخلص'); }; }
   const mins = (Date.now() - busy.at) / 60000, exp = EXPECT[busy.action] || 4;
   const timePct = Math.min(92, 100 * (1 - Math.exp(-1.6 * mins / exp)));
   const pct = Math.round(Math.max(prog.pct, timePct));
@@ -216,6 +247,14 @@ async function pollBusy() {
   showBusy(); pollT = setTimeout(pollBusy, 8000);
 }
 
+async function putTo(repoPath, path, b64) {
+  const cur = await gh(`${repoPath}/contents/${path}?ref=main`);
+  await gh(`${repoPath}/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message: 'app: ' + path, content: b64, branch: 'main', ...(cur && cur.sha ? { sha: cur.sha } : {}) }) });
+}
+function squareIcon(file) {   // crop to a 1024px square PNG
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => { const s = Math.min(im.width, im.height), c = document.createElement('canvas'); c.width = c.height = 1024;
+    c.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 1024, 1024); c.toBlob(res, 'image/png'); }; im.onerror = rej; im.src = URL.createObjectURL(file); });
+}
 async function putSecret(name, value) {
   const k = await gh(`${repo()}/actions/secrets/public-key`); if (!k) throw new Error('403');
   const pk = Uint8Array.from(atob(k.key), c => c.charCodeAt(0));
@@ -257,6 +296,7 @@ function paint(html, tab, foot) {
     tab ? `<nav class="tabs">${[['home', 'الرئيسية', ICON.home], ['queue', 'القائمة', ICON.list], ['styles', 'الستايلات', ICON.pal], ['settings', 'الإعدادات', ICON.set]]
       .map(([h, t, i]) => `<a href="#${h}" class="${h === tab ? 'on' : ''}"><i class="ic">${i}</i>${t}</a>`).join('')}</nav>` : '');
   if (!SILENT) window.scrollTo(0, 0); else $('main').classList.add('noanim');
+  showBusy();
 }
 const topBar = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow" style="font-size:20px">${title}</h1>${extra}</div>`;
 const sw = (id, on, label, sub = '') => `<div class="card"><div class="row"><div class="grow"><div>${label}</div>${sub ? `<div class="mut small">${sub}</div>` : ''}</div><button class="sw ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}"></button></div></div>`;
@@ -306,15 +346,18 @@ async function vHome() {
 async function vReview(id) {
   const [m, tr] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/transcript.json`)]);
   if (!tr) { page(topBar('مراجعة النص') + `<div class="empty">النص لسه ما جهز. ${chip(m.status)}</div>`); return; }
-  const audio = await media(id, (await audioName(id)) || 'audio.mp3');
   const flagged = tr.segments.filter(x => x.flag).length;
   page(topBar('مراجعة النص', '#home', '') + `<div class="mut">${esc(m.title || '')} · ${num(tr.segments.length)} سطر</div>
-    ${audio ? `<audio id="au" controls src="${audio}" style="width:100%"></audio>` : ''}
+    <button class="btn" id="loadAu">▶ اسمع المقطع</button><audio id="au" controls style="width:100%;display:none"></audio>
     ${flagged ? `<div class="banner ok">الأسطر المعلّمة (${num(flagged)}) المفرّغ مو متأكد منها. اضغط على أي سطر عشان تسمعه وتعدّله.</div>` : ''}
     ${tr.segments.map((sg, i) => `<div class="line ${sg.flag ? 'flag' : ''}" data-i="${i}"><span class="t" data-play="${sg.start}">${fmtT(sg.start)}</span>
       <textarea class="grow" rows="2" data-i="${i}">${esc(sg.text)}</textarea></div>`).join('')}`, null,
     `<div class="btns"><button class="btn pri" id="ok">اعتمد النص</button></div>`);
-  $$('[data-play]').forEach(e => e.onclick = () => { const a = $('#au'); if (a) { a.currentTime = +e.dataset.play; a.play(); } });
+  const ensureAu = async () => { const au = $('#au'); if (au.src) return au; $('#loadAu').innerHTML = '<span class="spin"></span> يحمّل الصوت…';
+    const u = await media(id, (await audioName(id)) || 'audio.mp3'); if (!u) { $('#loadAu').textContent = 'الصوت مو موجود'; return null; }
+    au.src = u; au.style.display = ''; $('#loadAu').remove(); return au; };
+  $('#loadAu').onclick = async () => { const au = await ensureAu(); if (au) au.play(); };
+  $$('[data-play]').forEach(e => e.onclick = async () => { const a = await ensureAu(); if (a) { a.currentTime = +e.dataset.play; a.play(); } });
   $$('textarea').forEach(t => { t.style.height = t.scrollHeight + 'px'; t.onfocus = () => { const a = $('#au'); if (a) { a.currentTime = tr.segments[+t.dataset.i].start; } }; });
   $('#ok').onclick = async () => {
     $('#ok').disabled = true;
@@ -322,7 +365,7 @@ async function vReview(id) {
     await putJSON(`data/episodes/${id}/transcript.json`, tr, 'app: review text');
     const rendered = ['rendered', 'failed', 'published'].includes(m.status);
     await updJSON(metaPath(id), x => { if (!rendered) x.status = 'ready'; x.text_reviewed = true; return x; });
-    if (rendered && confirm('النص تغيّر. أعيد رسم الحلقة بالنص الجديد؟')) await dispatch('replan', id, '', 'إعادة رسم الحلقة');
+    if (rendered && await ask('النص تغيّر. أعيد رسم الحلقة بالنص الجديد؟', 'ارسمها')) await dispatch('replan', id, '', 'إعادة رسم الحلقة');
     toast('انحفظ النص'); location.hash = rendered ? `#editor=${id}` : '#home';
   };
 }
@@ -333,7 +376,7 @@ async function audioName(id) {
 
 async function vEditor(id) {
   const [m, plan, core] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/plan.json`), loadCore()]);
-  const video = await media(id, 'video.mp4');
+  const video = ['rendered', 'published', 'failed', 'publishing'].includes(m.status) && m.rendered_at;
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
@@ -341,7 +384,7 @@ async function vEditor(id) {
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
       <div class="btns">${m.status === 'needs_review' ? `<a class="btn" href="#review=${id}">راجع النص</a>` : ''}<button class="btn pri" id="draw">ارسمها الحين</button></div>` : '') +
-    (video ? `<video src="${video}" controls playsinline poster=""></video>
+    (video ? `${player(id)}
       <div class="btns"><button class="btn" id="dlTop">⬇ نزّل الفيديو</button><a class="btn pri" href="#publish=${id}">ارفع على يوتيوب</a></div>` : (m.status === 'rendering' ? '<div class="empty"><span class="spin"></span> يترسم…</div>' : '')) +
     (scenes.length ? `<div class="scenes">${scenes.map((sc, i) => { const t0 = i === 0 ? 0 : ((tr.segments[sc.from] || {}).start || 0);
       return `<button data-sc="${i}" class="${i === 0 ? 'on' : ''}"><b>${num(i + 1)}</b><span class="mut small">${esc(BG_AR[sc.bg] || sc.bg)}${sc.dream ? ' · حلم' : ''}</span><span class="mut small">${fmtT(t0)}</span></button>`; }).join('')}</div>
@@ -356,7 +399,8 @@ async function vEditor(id) {
     <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
-  const dt = $('#dlTop'); if (dt) dt.onclick = () => saveVideo(video, m.title);
+  mountPlayers();
+  const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span> يحمّل…'; const u = await media(id, 'video.mp4'); dt.textContent = '⬇ نزّل الفيديو'; if (u) saveVideo(u, m.title); else toast('الفيديو مو موجود', 'err'); };
   $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
   const ask = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
@@ -364,7 +408,7 @@ async function vEditor(id) {
   bindSw('mascot', v => { m.mascot_outro = v; });
   const saveMeta = () => updJSON(metaPath(id), x => { x.lesson = $('#lesson').value.trim(); x.mascot_outro = $('#mascot').classList.contains('on'); x.style = $('#style').value; return x; });
   $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم'); };
-  $('#replan').onclick = async () => { if (!confirm('بيرسم المشاهد من الصفر ويضيع تعديلاتك على المشاهد. أكمل؟')) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
+  $('#replan').onclick = async () => { if (!await ask('بيرسم المشاهد من الصفر، وتعديلاتك على المشاهد بتروح. أكمل؟', 'ارسمها من جديد', true)) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
   const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة'); };
 }
 
@@ -451,7 +495,7 @@ async function vQueue() {
     ${sw('auto', s.auto_topics, 'لو خلصت القائمة، Claude يختار موضوع من عنده', esc(s.auto_topic_theme || ''))}`, 'queue');
   $$('[data-o]').forEach(b => b.onclick = async () => { $$('[data-o]').forEach(x => x.classList.remove('on')); b.classList.add('on'); await updJSON('data/settings.json', x => { x.order = b.dataset.o; return x; }); });
   $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; await updJSON('data/queue.json', x => { const a = x.items; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return x; }); route(); });
-  $$('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('تحذف المقطع من القائمة؟')) return; await updJSON('data/queue.json', x => { x.items = x.items.filter(y => y !== b.dataset.del); return x; }); route(); });
+  $$('[data-del]').forEach(b => b.onclick = async () => { if (!await ask('تحذف المقطع من القائمة؟', 'احذف', true)) return; await updJSON('data/queue.json', x => { x.items = x.items.filter(y => y !== b.dataset.del); return x; }); route(); });
   $$('[data-di]').forEach(b => b.onclick = async () => { await updJSON('data/queue.json', x => { x.ideas.splice(+b.dataset.di, 1); return x; }); route(); });
   $('#addIdea').onclick = async () => { const v = $('#idea').value.trim(); if (!v) return; await updJSON('data/queue.json', x => { x.ideas = x.ideas || []; x.ideas.push({ id: newId(), text: v }); return x; }); route(); };
   bindSw('auto', v => updJSON('data/settings.json', x => { x.auto_topics = v; return x; }));
@@ -520,7 +564,7 @@ async function vStyles() {
     await updJSON('data/styles.json', x => { x = Array.isArray(x) ? x : []; x.push({ id, owner_name: $('#nm').value.trim(), owner_notes: $('#nt').value.trim(), status: 'analysing' }); return x; }, []);
     await dispatch('style', id, '', 'تحليل الستايل'); route();
   };
-  $$('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('تحذف الستايل؟')) return; await updJSON('data/styles.json', x => x.filter(y => y.id !== b.dataset.rm), []); route(); });
+  $$('[data-rm]').forEach(b => b.onclick = async () => { if (!await ask('تحذف الستايل؟', 'احذف', true)) return; await updJSON('data/styles.json', x => x.filter(y => y.id !== b.dataset.rm), []); route(); });
   bindSw('mix', v => updJSON('data/settings.json', x => { x.mix_styles = v; return x; }));
 }
 
@@ -554,6 +598,12 @@ async function vSettings() {
       <div class="swatches">${BGS.map(c => `<button data-bg="${c}" aria-label="${c}" class="${look().bg.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c};border-color:${look().bg.toLowerCase() === c.toLowerCase() ? '' : 'var(--line2)'}"></button>`).join('')}</div>
       <label class="btn ghost sm" style="position:relative">🎨 خلفية مخصصة<input type="color" id="bgCustom" value="${look().bg}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
       <button class="btn ghost sm" id="lookReset">رجّع الشكل الافتراضي</button></div>
+    <h2 class="mut">أيقونة واسم التطبيق في الجوال</h2>
+    <div class="card"><div class="mut small">تتغير في نسخة التطبيق الجاية: نغيّرها هنا، وGitHub يبني نسخة جديدة خلال ١٠ دقايق، وتثبّتها فوق القديمة.</div>
+      <label class="l" for="apn">اسم الأيقونة</label><input type="text" id="apn" maxlength="30" value="${esc(appName())}">
+      <label class="drop" for="api">${ICON.up}<span>اختر صورة الأيقونة</span><span class="mut small">مربعة، PNG أو JPG</span></label><input type="file" id="api" accept="image/*" hidden>
+      <img id="apiPrev" alt="" style="display:none;width:96px;height:96px;border-radius:24px;margin:0 auto;object-fit:cover">
+      <button class="btn pri" id="apiGo">ابنِ نسخة بالأيقونة والاسم</button></div>
     <h2 class="mut">الربط بالخدمات</h2>
     <div class="card"><div class="mut small">المفاتيح تنحفظ مشفّرة في أسرار GitHub مباشرة، وما تنحفظ في الجوال.</div>
       ${[['ANTHROPIC_API_KEY', 'مفتاح Claude', 'sk-ant-…'], ['GROQ_API_KEY', 'مفتاح Groq', 'gsk_…'], ['NTFY_TOPIC', 'قناة الإشعارات ntfy', 'rukn-…'],
@@ -585,6 +635,21 @@ async function vSettings() {
   $('#bgCustom').oninput = e => { mark('[data-bg]'); setLook({ bg: e.target.value }); };
   $('#lookReset').onclick = () => { localStorage.removeItem('rukn_look'); applyLook(); route(); };
   secretsStatus();
+  let icoBlob = null;
+  $('#api').onchange = async e => { const f = e.target.files[0]; if (!f) return; icoBlob = await squareIcon(f); $('#apiPrev').src = URL.createObjectURL(icoBlob); $('#apiPrev').style.display = 'block'; };
+  $('#apiGo').onclick = async () => {
+    const b = $('#apiGo'); const nm = $('#apn').value.trim() || 'ركن هادئ';
+    if (!await ask(`نبني نسخة جديدة باسم "${nm}"${icoBlob ? ' وبالأيقونة الجديدة' : ''}؟`, 'ابنِ')) return;
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try {
+      const ar = `/repos/${cfg.owner}/${cfg.appRepo || 'rukn-app'}`;
+      await putTo(ar, 'flutter/app_name.txt', b64enc(nm));
+      if (icoBlob) await putTo(ar, 'flutter/icon.png', await bufB64(icoBlob));
+      localStorage.setItem('rukn_name', nm);
+      toast('بدأ البناء. بعد ١٠ دقايق نزّل النسخة الجديدة من صفحة الإصدارات', 'ok', 6000);
+    } catch (e) { toast(String(e.message).includes('403') || String(e.message).includes('404') ? 'المفتاح يحتاج صلاحية على مستودع rukn-app (شوف الشرح)' : 'ما نجح: ' + e.message, 'err', 6000); }
+    b.disabled = false; b.textContent = 'ابنِ نسخة بالأيقونة والاسم';
+  };
   $$('[data-sec]').forEach(b => b.onclick = async () => {
     const k = b.dataset.sec, v = $('#sec_' + k).value.trim(); if (!v) return toast('الصق المفتاح أول');
     b.disabled = true; b.innerHTML = '<span class="spin"></span>';

@@ -1,5 +1,5 @@
 // Offline shell for the app. Data always comes fresh from GitHub.
-const CACHE = 'rukn-v5';
+const CACHE = 'rukn-v6';
 const SHELL = ['./', 'index.html', 'app.js', 'sealbox.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

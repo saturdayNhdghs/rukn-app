@@ -58,7 +58,8 @@ video{width:100%;max-height:60vh;border-radius:16px;background:#000}
 .drop{border-radius:16px;border:2px dashed var(--line2);padding:18px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--tx2);text-align:center;cursor:pointer}
 .rec{width:96px;height:96px;border-radius:50%;border:6px solid var(--chipbg);background:var(--acc);color:var(--onacc);display:flex;align-items:center;justify-content:center;margin:0 auto}
 .rec.on{background:#F08A6B}
-.busy{position:fixed;top:0;left:0;right:0;z-index:9;display:flex;gap:12px;align-items:center;padding:10px 16px calc(10px) 16px;padding-top:calc(10px + env(safe-area-inset-top));background:linear-gradient(90deg,var(--acc2),color-mix(in srgb,var(--acc2) 70%,var(--acc)));color:var(--onacc2);font-size:13px;line-height:1.5;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.busy{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:18px;background:var(--acc2);color:var(--onacc2);font-size:13px;line-height:1.5}
+.busy .x{background:transparent;border:0;color:inherit;font-size:16px;width:34px;height:34px;border-radius:50%;opacity:.8}
 .busy small{opacity:.85}
 @keyframes tin{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
 .toast{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(92vw,460px);display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:16px;font-size:15px;line-height:1.5;z-index:20;box-shadow:0 12px 32px rgba(0,0,0,.35);animation:tin .25s ease-out;transition:opacity .35s,transform .35s;background:var(--s2);color:var(--tx);border:1px solid var(--line2)}
@@ -113,3 +114,17 @@ nav.tabs a.on .ic{background:var(--chipbg)}
 .busy .bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--onacc2);transition:width .8s ease}
 .busy .pct{font-weight:700;font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.player{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:9/16;max-height:62vh;margin:0 auto;width:min(100%,calc(62vh*9/16));cursor:pointer}
+.player .poster{position:absolute;inset:0;background:#111 center/cover no-repeat;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.player .poster::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,transparent 50%,rgba(0,0,0,.55))}
+.player .pbtn{position:relative;z-index:1;width:72px;height:72px;border-radius:50%;background:var(--acc);color:var(--onacc);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.4);padding-left:4px}
+.player .plabel{position:relative;z-index:1;color:#fff;font-weight:700;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.player.loading .pbtn{animation:breathe 1s ease-in-out infinite}@keyframes breathe{50%{transform:scale(.9);opacity:.7}}
+.player video{width:100%;height:100%;object-fit:contain;max-height:none;border-radius:0;box-shadow:none;border:0}
+.sheet-bg{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;animation:fadein .15s}
+.sheet{width:min(100%,520px);background:var(--s1);border-radius:24px 24px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px;animation:up .2s cubic-bezier(.2,.8,.2,1)}
+.sheet-msg{font-size:17px;line-height:1.7;font-weight:500;text-align:center}
+.sheet-bg.out{opacity:0;transition:opacity .18s}
+@keyframes up{from{transform:translateY(40px)}to{transform:none}}
+.btn.danger{background:#E5534B;color:#fff}
