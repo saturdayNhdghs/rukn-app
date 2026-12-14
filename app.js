@@ -66,6 +66,14 @@ function toast(msg, type, ms = 3500) {
   t.innerHTML = `<b>${type === 'err' ? '!' : '✓'}</b><span>${esc(msg)}</span>`; t.onclick = () => t.remove();
   document.body.appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400);
 }
+function errAr(e) {
+  e = String(e || '');
+  if (/credit|balance|billing|402/i.test(e)) return 'رصيد Claude خلص أو ما فيه رصيد. اشحن من console.anthropic.com أو اختر النموذج المجاني.';
+  if (/401|invalid.*key|authentication/i.test(e)) return 'مفتاح الخدمة غلط أو منتهي. حدّثه من الإعدادات.';
+  if (/429|rate/i.test(e)) return 'الخدمة زحمة الحين. جرّب بعد شوي.';
+  if (/صوت الراوي|edge|bing/i.test(e)) return 'خدمة صوت الراوي ما ردّت. جرّب مرة ثانية.';
+  return e ? 'السبب: ' + e : 'صار خطأ. جرّب مرة ثانية.';
+}
 function ask(msg, okText = 'أكمل', danger = false) {
   return new Promise(res => {
     const w = document.createElement('div'); w.className = 'sheet-bg';
@@ -376,12 +384,13 @@ async function audioName(id) {
 
 async function vEditor(id) {
   const [m, plan, core] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/plan.json`), loadCore()]);
-  const video = ['rendered', 'published', 'failed', 'publishing'].includes(m.status) || !!m.rendered_at;
+  const video = !!m.rendered_at || ['rendered', 'published', 'publishing'].includes(m.status);
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
   const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, x.name]));
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
+    (m.status === 'failed' ? `<div class="banner bad">${esc(errAr(m.error))}</div><button class="btn pri" id="retry">↻ حاول مرة ثانية</button>` : '') +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
       <div class="btns">${m.status === 'needs_review' ? `<a class="btn" href="#review=${id}">راجع النص</a>` : ''}<button class="btn pri" id="draw">ارسمها الحين</button></div>` : '') +
     (video ? `${player(id)}
@@ -400,6 +409,8 @@ async function vEditor(id) {
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
   mountPlayers();
+  const rt = $('#retry'); if (rt) rt.onclick = async () => { const act = m.failed_action || (m.generated && !m.story ? 'topic' : 'render'); rt.disabled = true; rt.innerHTML = '<span class="spin"></span>';
+    try { await dispatch(act, id, '', act === 'publish' ? 'رفع الحلقة على يوتيوب' : act === 'topic' ? 'كتابة القصة ورسمها' : 'رسم الحلقة'); toast('بدأ من جديد', 'ok'); route(true); } catch (e) { toast(e.message, 'err'); rt.disabled = false; } };
   const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span> يحمّل…'; const u = await media(id, 'video.mp4'); dt.textContent = '⬇ نزّل الفيديو'; if (u) saveVideo(u, m.title); else toast('الفيديو مو موجود', 'err'); };
   $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
@@ -488,14 +499,33 @@ async function vQueue() {
     <div class="seg"><button data-o="seq" class="${s.order !== 'random' ? 'on' : ''}">بالترتيب</button><button data-o="random" class="${s.order === 'random' ? 'on' : ''}">عشوائي</button></div>
     ${metas.map((m, i) => `<div class="card"><div class="row"><span class="chip n">${num(i + 1)}</span><div class="grow"><div>${esc(m.title || m.topic || 'مقطع ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</div>
       <div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}${m.duration ? ' · ' + fmtT(m.duration) : ''}${m.flagged ? ` · ${num(m.flagged)} أسطر تحتاج نظرة` : ''}</div></div>${chip(m.status)}</div>
+      ${m.status === 'failed' ? `<div class="banner bad small">${esc(errAr(m.error))}</div>` : ''}
+      ${['new', 'failed', 'ready', 'writing'].includes(m.status) ? `<button class="btn pri" data-go="${m.id}">${m.status === 'failed' ? '↻ حاول مرة ثانية' : '✦ جهّزها الحين'}</button>` : ''}
       <div class="btns"><a class="btn sm" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${m.id}">افتح</a><button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''}>لفوق</button><button class="btn sm ghost" data-del="${m.id}">احذف</button></div></div>`).join('') || `<div class="empty">${ART}<b>القائمة فاضية</b><br>أضف مقاطع عشان يكون عندك حلقات كل يوم</div>`}
     <h2>أفكار بدون صوت</h2><div class="mut">Claude يكتب القصة ويطلّع لها صوت راوي، وتراجعها قبل النشر</div>
-    ${q.ideas.map((x, i) => `<div class="card row"><span class="grow">${esc(x.text)}</span><button class="btn sm ghost" data-di="${i}">احذف</button></div>`).join('')}
+    ${q.ideas.map((x, i) => `<div class="card"><div>${esc(x.text)}</div><div class="btns"><button class="btn sm pri" data-mk="${i}">✦ اصنعها الحين</button><button class="btn sm ghost" data-di="${i}">احذف</button></div></div>`).join('')}
     <div class="row"><input type="text" id="idea" placeholder="مثلاً: قصة التاجر والجمل الأعرج" class="grow"><button class="btn sm pri" id="addIdea">أضف</button></div>
     ${sw('auto', s.auto_topics, 'لو خلصت القائمة، Claude يختار موضوع من عنده', esc(s.auto_topic_theme || ''))}`, 'queue');
   $$('[data-o]').forEach(b => b.onclick = async () => { $$('[data-o]').forEach(x => x.classList.remove('on')); b.classList.add('on'); await updJSON('data/settings.json', x => { x.order = b.dataset.o; return x; }); });
   $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; await updJSON('data/queue.json', x => { const a = x.items; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return x; }); route(); });
   $$('[data-del]').forEach(b => b.onclick = async () => { if (!await ask('تحذف المقطع من القائمة؟', 'احذف', true)) return; await updJSON('data/queue.json', x => { x.items = x.items.filter(y => y !== b.dataset.del); return x; }); route(); });
+  const byId = Object.fromEntries(metas.map(m => [m.id, m]));
+  $$('[data-go]').forEach(b => b.onclick = async () => {
+    const m = byId[b.dataset.go]; b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    const act = m.status === 'failed' ? (m.failed_action || (m.generated ? 'topic' : 'process')) : m.generated && !m.story ? 'topic' : m.status === 'ready' ? 'render' : 'process';
+    try { await dispatch(act, m.id, '', act === 'topic' ? 'كتابة القصة ورسمها' : act === 'process' ? 'تفريغ المقطع' : 'رسم الحلقة'); toast('بدأ الشغل، وبيجيك إشعار لما يخلص', 'ok'); route(true); }
+    catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'جهّزها الحين'; }
+  });
+  $$('[data-mk]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.mk, idea = q.ideas[i]; b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try {
+      const id = newId();
+      await putJSON(metaPath(id), { id, status: 'new', created: new Date().toISOString(), topic: idea.text, title: '', source_name: '', generated: true, style: 'auto', mascot_outro: true });
+      await updJSON('data/queue.json', x => { x.ideas = (x.ideas || []).filter(y => (y.id || y.text) !== (idea.id || idea.text)); x.items = x.items || []; x.items.unshift(id); return x; });
+      await dispatch('topic', id, '', 'كتابة القصة ورسمها');
+      toast('Claude يكتب القصة الحين ويرسمها (٧ دقايق تقريبًا)', 'ok'); route(true);
+    } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'اصنعها الحين'; }
+  });
   $$('[data-di]').forEach(b => b.onclick = async () => { await updJSON('data/queue.json', x => { x.ideas.splice(+b.dataset.di, 1); return x; }); route(); });
   $('#addIdea').onclick = async () => { const v = $('#idea').value.trim(); if (!v) return; await updJSON('data/queue.json', x => { x.ideas = x.ideas || []; x.ideas.push({ id: newId(), text: v }); return x; }); route(); };
   bindSw('auto', v => updJSON('data/settings.json', x => { x.auto_topics = v; return x; }));
