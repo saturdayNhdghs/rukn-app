@@ -119,7 +119,7 @@ function page(html, tab, foot = '') {
       .map(([h, t, i]) => `<a href="#${h}" class="${h === tab ? 'on' : ''}">${i}${t}</a>`).join('')}</nav>` : '');
   window.scrollTo(0, 0);
 }
-const top = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow" style="font-size:20px">${title}</h1>${extra}</div>`;
+const topBar = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow" style="font-size:20px">${title}</h1>${extra}</div>`;
 const sw = (id, on, label, sub = '') => `<div class="card"><div class="row"><div class="grow"><div>${label}</div>${sub ? `<div class="mut small">${sub}</div>` : ''}</div><button class="sw ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}"></button></div></div>`;
 function bindSw(id, fn) { const b = $('#' + id); if (b) b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); fn(b.classList.contains('on')); }; }
 function loading() { $('#app').innerHTML = `<main><div class="empty"><span class="spin"></span></div></main>`; }
@@ -164,10 +164,10 @@ async function vHome() {
 
 async function vReview(id) {
   const [m, tr] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/transcript.json`)]);
-  if (!tr) { page(top('مراجعة النص') + `<div class="empty">النص لسه ما جهز. ${chip(m.status)}</div>`); return; }
+  if (!tr) { page(topBar('مراجعة النص') + `<div class="empty">النص لسه ما جهز. ${chip(m.status)}</div>`); return; }
   const audio = await media(id, (await audioName(id)) || 'audio.mp3');
   const flagged = tr.segments.filter(x => x.flag).length;
-  page(top('مراجعة النص', '#home', '') + `<div class="mut">${esc(m.title || '')} · ${num(tr.segments.length)} سطر</div>
+  page(topBar('مراجعة النص', '#home', '') + `<div class="mut">${esc(m.title || '')} · ${num(tr.segments.length)} سطر</div>
     ${audio ? `<audio id="au" controls src="${audio}" style="width:100%"></audio>` : ''}
     ${flagged ? `<div class="banner ok">الأسطر المعلّمة (${num(flagged)}) المفرّغ مو متأكد منها. اضغط على أي سطر عشان تسمعه وتعدّله.</div>` : ''}
     ${tr.segments.map((sg, i) => `<div class="line ${sg.flag ? 'flag' : ''}" data-i="${i}"><span class="t" data-play="${sg.start}">${fmtT(sg.start)}</span>
@@ -197,7 +197,7 @@ async function vEditor(id) {
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
   const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, x.name]));
-  page(top('محرّر الحلقة', '#home', chip(m.status)) +
+  page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
       <div class="btns">${m.status === 'needs_review' ? `<a class="btn" href="#review=${id}">راجع النص</a>` : ''}<button class="btn pri" id="draw">ارسمها الحين</button></div>` : '') +
     (video ? `<video src="${video}" controls playsinline poster=""></video>` : (m.status === 'rendering' ? '<div class="empty"><span class="spin"></span> يترسم…</div>' : '')) +
@@ -226,7 +226,7 @@ async function vEditor(id) {
 }
 
 async function vRecord(id, kind) {
-  page(top(kind === 'intro' ? 'سجّل مقدمة' : 'سجّل ختام', `#editor=${id}`) +
+  page(topBar(kind === 'intro' ? 'سجّل مقدمة' : 'سجّل ختام', `#editor=${id}`) +
     `<div class="card mut" style="font-size:14px;color:#CFE0DC"><span class="small mut">اقتراح تقوله:</span><br>${kind === 'intro' ? 'حيّاكم في ركن هادئ، قصة اليوم…' : 'وش رأيكم في القصة؟ اكتبوا لي في التعليقات'}</div>
     <div style="text-align:center;padding:20px 0"><div id="tm" style="font-size:34px;font-weight:700">٠:٠٠</div></div>
     <button class="rec" id="rec" aria-label="ابدأ التسجيل">${ICON.mic}</button>
@@ -262,7 +262,7 @@ async function vPublish(id) {
   const [m, { s, st }] = await Promise.all([getMeta(id), loadCore()]);
   let mode = 'api';
   const isToday = (st.days || {})[today()] === id;
-  page(top('النشر', `#editor=${id}`) +
+  page(topBar('النشر', `#editor=${id}`) +
     `<div><label class="l" for="ti">العنوان</label><input type="text" id="ti" value="${esc(m.title || '')}" maxlength="90"></div>
     <div><label class="l" for="de">الوصف</label><textarea id="de" rows="4">${esc(m.description || '')}</textarea>
       <div class="mut small" style="color:var(--acc2)">${m.source_name ? 'سطر المصدر ورابطه ينضافون تلقائي' : ''}</div></div>
@@ -317,7 +317,7 @@ async function vQueue() {
 async function vAdd(prefill = '') {
   const { s, styles } = await loadCore();
   let file = null, st = 'auto', meta = {};
-  page(top('إضافة مقطع', '#queue') +
+  page(topBar('إضافة مقطع', '#queue') +
     `<b>١. رابط المقطع الأصلي</b><div class="row"><input type="url" id="url" dir="ltr" placeholder="https://youtube.com/shorts/…" value="${esc(prefill)}" class="grow"><button class="btn sm" id="paste">الصق</button></div>
     <div id="info" class="mut"></div>
     <div><label class="l" for="src">اسم المصدر (الشيخ أو القناة)</label><input type="text" id="src"></div>
@@ -459,5 +459,5 @@ window.addEventListener('hashchange', route);
 // shared from YouTube app (share target)
 (() => { const p = new URLSearchParams(location.search); const u = p.get('url') || (p.get('text') || '').match(/https?:\/\/\S+/)?.[0];
   if (u) { history.replaceState(null, '', location.pathname + '#add=' + encodeURIComponent(u)); } })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => { });
 route(); if (busy) pollBusy();
