@@ -1,0 +1,32 @@
+name: rukn_app
+description: ركن هادئ
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.3.0
+  file_picker: ^8.1.2
+  permission_handler: ^11.3.1
+  url_launcher: ^6.3.0
+  gal: ^2.3.0
+  path_provider: ^2.1.4
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#0F1B1E"
+  adaptive_icon_foreground: "assets/icon_fg.png"
+  min_sdk_android: 21
