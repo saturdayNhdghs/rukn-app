@@ -74,6 +74,20 @@ function errAr(e) {
   if (/صوت الراوي|edge|bing/i.test(e)) return 'خدمة صوت الراوي ما ردّت. جرّب مرة ثانية.';
   return e ? 'السبب: ' + e : 'صار خطأ. جرّب مرة ثانية.';
 }
+const kTok = n => n >= 1e6 ? num((n / 1e6).toFixed(1)) + ' مليون' : n >= 1000 ? num(Math.round(n / 1000)) + ' ألف' : num(n || 0);
+const usd = v => '$' + (v < 0.01 ? (v || 0).toFixed(4) : v.toFixed(2)) + ` (≈ ${num((v * 3.75).toFixed(v * 3.75 < 0.1 ? 3 : 2))} ريال)`;
+function usageCard(s, st) {
+  const u = (st && st.usage) || {}; const mon = new Date().toISOString().slice(0, 7); const m = u[mon] || {}; const t = u.total || {};
+  const perEp = t.runs ? t.cost / Math.max(1, t.runs) : 0;
+  const left = s.credit_usd ? +s.credit_usd - ((t.cost || 0) - (+s.credit_base || 0)) : null;
+  return `<div class="grid2" style="gap:10px">
+      <div><div class="mut small">هذا الشهر</div><b>${kTok((m.in || 0) + (m.out || 0))} توكن</b><div class="mut small">${usd(m.cost || 0)}</div></div>
+      <div><div class="mut small">من البداية</div><b>${kTok((t.in || 0) + (t.out || 0))} توكن</b><div class="mut small">${usd(t.cost || 0)}</div></div></div>
+    <div class="mut small">داخل: ${kTok(t.in)} · طالع: ${kTok(t.out)}${t.free ? ' · النموذج المجاني: ' + kTok(t.free) + ' (ببلاش)' : ''} · متوسط الشغلة: ${usd(perEp)}</div>
+    ${left !== null ? `<div class="banner ${left < 0.5 ? '' : 'ok'}">الباقي من رصيدك تقريبًا: <b>${usd(Math.max(0, left))}</b>${perEp ? ` · يكفي حوالي ${num(Math.floor(Math.max(0, left) / perEp))} شغلة` : ''}</div>` : ''}
+    <label class="l" for="cred">كم شحنت رصيد Claude؟ (دولار)</label><div class="row"><input type="number" id="cred" min="0" step="1" value="${esc(s.credit_usd || '')}" placeholder="مثلاً: 5" class="grow"><button class="btn sm pri" id="credSv">احفظ</button></div>
+    <div class="mut small">الحساب تقريبي من عدد التوكنز وأسعار Anthropic. الرصيد الرسمي في console.anthropic.com</div>`;
+}
 function ask(msg, okText = 'أكمل', danger = false) {
   return new Promise(res => {
     const w = document.createElement('div'); w.className = 'sheet-bg';
@@ -195,9 +209,55 @@ async function media(eid, name) {
   if (!r.ok) return null;
   return (blobs[k] = URL.createObjectURL(await r.blob()));
 }
-async function dispatch(action, id = '', arg = '', label = '') {
+const THREE_D = new Set(['badia3d', 'city3d', 'city3d_night']);
+const QUAL = [['fast', 'سريع'], ['high', 'عالي'], ['max', 'أقصى']];
+const PACES = [['slow', 'بطيء'], ['normal', 'عادي'], ['fast', 'سريع']];
+const LENS = [[30, '٣٠ ث'], [45, '٤٥ ث'], [60, 'دقيقة'], [90, 'دقيقة ونص']];
+function is3d(sid, styles) { return THREE_D.has(sid) || ((styles || []).find(x => x.id === sid) || {}).engine === '3d'; }
+function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
+  st = st || {};
+  if (!is3d(sid, styles)) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 2;
+  const f = { fast: 0.65, high: 1, max: 1.45 }[q || 'high'] || 1;
+  return Math.min(125, Math.round((st.render_min_3d || 95) * f * Math.max(0.6, lenSec / 60)) + 3);   // the renderer keeps itself within ~2 hours
+}
+const fmtMin = m => m >= 60 ? `${['', 'ساعة', 'ساعتين'][Math.floor(m / 60)] || num(Math.floor(m / 60)) + ' ساعات'}${m % 60 >= 5 ? ' و' + num(Math.round(m % 60)) + ' دقيقة' : ''}` : `${num(Math.max(1, Math.round(m)))} دقيقة`;
+function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 'ابدأ' }) {
+  return new Promise(res => {
+    let sty = cur.style || s.default_style || 'auto', q = cur.q3d || s.quality_3d || 'high', len = +(cur.length || s.story_seconds || 60), pace = cur.pace || s.tts_pace || 'normal';
+    const w = document.createElement('div'); w.className = 'sheet-bg';
+    const opts = [['auto', 'تلقائي']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : '')]));
+    const draw = () => {
+      const three = is3d(sty, styles);
+      w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-msg" style="text-align:start">${esc(title)}</div>
+        <div><span class="l">الستايل</span><div class="pills">${opts.map(([v, t]) => `<button data-cs="${esc(v)}" class="${v === sty ? 'on' : ''}">${esc(t)}</button>`).join('')}</div></div>
+        ${three ? `<div><span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-cq="${v}" class="${v === q ? 'on' : ''}">${t}</button>`).join('')}</div></div>` : ''}
+        ${withLength ? `<div><span class="l">رتم الراوي</span><div class="seg">${PACES.map(([v, t]) => `<button data-cp="${v}" class="${v === pace ? 'on' : ''}">${t}</button>`).join('')}</div></div>` : ''}
+        ${withLength ? `<div><span class="l">طول القصة</span><div class="seg">${LENS.map(([v, t]) => `<button data-cl="${v}" class="${v === len ? 'on' : ''}">${t}</button>`).join('')}</div></div>` : ''}
+        <div class="banner ok small">⏱ الوقت المتوقع: ${fmtMin(estMin(sty, q, styles, st, withLength ? len : 60))}${three ? ' · لو الجهاز أبطأ يخفف الدقة لحاله عشان يخلص' : ''}</div>
+        <div class="btns"><button class="btn pri" data-k="1">${esc(okText)}</button><button class="btn ghost" data-k="0">إلغاء</button></div></div>`;
+    };
+    w.onclick = e => {
+      const b = e.target.closest('button');
+      if (b && b.dataset.cs !== undefined) { sty = b.dataset.cs; draw(); return; }
+      if (b && b.dataset.cq) { q = b.dataset.cq; draw(); return; }
+      if (b && b.dataset.cl) { len = +b.dataset.cl; draw(); return; }
+      if (b && b.dataset.cp) { pace = b.dataset.cp; draw(); return; }
+      const k = b ? b.dataset.k : (e.target === w ? '0' : undefined);
+      if (k === undefined) return;
+      w.classList.add('out'); setTimeout(() => w.remove(), 180);
+      res(k === '1' ? { style: sty, q3d: q, length: len, pace, est: estMin(sty, q, styles, st, withLength ? len : 60) } : null);
+    };
+    draw(); document.body.appendChild(w);
+  });
+}
+const RECENT = {};
+async function dispatch(action, id = '', arg = '', label = '', expect = 0) {
+  const key = action + ':' + id;   // one press = one job, even if the button is tapped twice
+  if (RECENT[key] && Date.now() - RECENT[key] < 90000) throw new Error('الطلب وصل، وشغّال عليه');
+  if (busy && busy.action === action && busy.id === id && id && Date.now() - busy.at < (busy.expect || EXPECT[action] || 6) * 60000 * 2) throw new Error('شغّال عليها الحين، انتظر الإشعار');
+  RECENT[key] = Date.now();
   await gh(`${repo()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id, arg } }) });
-  busyHidden = false; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = { action, id, label: label || action, at: Date.now() }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
+  busyHidden = false; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = { action, id, label: label || action, at: Date.now(), expect: expect || 0 }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
   showBusy(); pollBusy();
 }
 // expected minutes per job, used for a smooth progress estimate between real step updates
@@ -211,7 +271,7 @@ function showBusy() {
   const host = $('main'); if (!host) return;
   if (!el || el.parentNode !== host) { if (el) el.remove(); el = document.createElement('div'); el.className = 'busy'; el.innerHTML = '<span class="spin"></span><span class="grow"><b class="t"></b><br><small class="s"></small><div class="bar"><i></i></div></span><span class="pct"></span><button class="x" aria-label="إخفاء">✕</button>'; host.prepend(el);
     el.querySelector('.x').onclick = () => { busyHidden = true; el.remove(); toast('أخفيت الشريط، وبيجيك إشعار لما يخلص'); }; }
-  const mins = (Date.now() - busy.at) / 60000, exp = EXPECT[busy.action] || 4;
+  const mins = (Date.now() - busy.at) / 60000, exp = busy.expect || EXPECT[busy.action] || 4;
   const timePct = Math.min(92, 100 * (1 - Math.exp(-1.6 * mins / exp)));
   const pct = Math.round(Math.max(prog.pct, timePct));
   const left = Math.max(0, exp - mins);
@@ -284,11 +344,17 @@ async function secretsStatus() {
 }
 
 // ------------------------------------------------------------------ data
+const BUILT = [
+  { id: 'city3d', name: 'مدينة واقعية', tag: '3D', desc: 'شوارع وسيارات ومباني وإضاءة سينمائية' },
+  { id: 'city3d_night', name: 'مدينة بالليل', tag: '3D', desc: 'أنوار الشوارع والمحلات والنوافذ' },
+  { id: 'badia3d', name: 'بادية ثلاثي الأبعاد', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
+  { id: 'classic2d', name: 'كرتون كلاسيكي', tag: '2D', desc: 'الرسم الأساسي، الأسرع' }].map(x => ({ ...x, status: 'ready', builtin: true }));
 async function loadCore() {
-  const [s, q, st, styles] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
+  const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
     getJSON('data/state.json', {}), getJSON('data/styles.json', [])]);
   window.SETTINGS = s; q.items = q.items || []; q.ideas = q.ideas || [];
-  return { s, q, st, styles };
+  const ids = new Set(BUILT.map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
+  return { s, q, st, styles: BUILT.concat(own), own };
 }
 const metaPath = id => `data/episodes/${id}/meta.json`;
 const getMeta = id => getJSON(metaPath(id), { id });
@@ -296,8 +362,7 @@ const newId = () => new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-
 
 // ------------------------------------------------------------------ layout
 function page(html, tab, foot = '') {
-  const go = () => paint(html, tab, foot);
-  if (!SILENT && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go();
+  paint(html, tab, foot);   // draw at once so every button exists right away (the fade comes from CSS)
 }
 function paint(html, tab, foot) {
   $('#app').innerHTML = `<main>${html}</main>` + (foot ? `<div class="foot"><div>${foot}</div></div>` :
@@ -388,7 +453,7 @@ async function vEditor(id) {
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
-  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, x.name]));
+  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : '')]));
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'failed' ? `<div class="banner bad">${esc(errAr(m.error))}</div><button class="btn pri" id="retry">↻ حاول مرة ثانية</button>` : '') +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
@@ -405,7 +470,9 @@ async function vEditor(id) {
     <div class="btns"><a class="btn" href="#record=${id}&intro">سجّل مقدمة ${m.has_intro ? '✓' : ''}</a><a class="btn" href="#record=${id}&outro">سجّل ختام ${m.has_outro ? '✓' : ''}</a></div>
     <div class="card"><label class="l" for="lesson">كلمتك في الختام (العبرة)</label><textarea id="lesson" rows="2">${esc(m.lesson || '')}</textarea></div>
     ${sw('mascot', m.mascot_outro !== false, 'شخصية القناة في الختام', 'تقول كلمتك ثم: اشترك عشان يوصلك الجديد')}
-    <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <div id="qWrap"><span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-eq="${v}" class="${(m.q3d || core.s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="mut small" id="eta"></div>${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
   mountPlayers();
@@ -414,13 +481,19 @@ async function vEditor(id) {
   const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span> يحمّل…'; const u = await media(id, 'video.mp4'); dt.textContent = '⬇ نزّل الفيديو'; if (u) saveVideo(u, m.title); else toast('الفيديو مو موجود', 'err'); };
   $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
-  const ask = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
-  if ($('#apply')) { $('#apply').onclick = () => ask(sel); $('#applyAll').onclick = () => ask(-1); }
+  const askEdit = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
+  if ($('#apply')) { $('#apply').onclick = () => askEdit(sel); $('#applyAll').onclick = () => askEdit(-1); }
   bindSw('mascot', v => { m.mascot_outro = v; });
-  const saveMeta = () => updJSON(metaPath(id), x => { x.lesson = $('#lesson').value.trim(); x.mascot_outro = $('#mascot').classList.contains('on'); x.style = $('#style').value; return x; });
-  $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم'); };
+  let eq = m.q3d || core.s.quality_3d || 'high';
+  const lenS = m.video_duration || 60;
+  const eta = () => { const sid = $('#style').value; $('#qWrap').style.display = is3d(sid, core.styles) ? '' : 'none';
+    $('#eta').textContent = '⏱ الرسم ياخذ تقريبًا ' + fmtMin(estMin(sid, eq, core.styles, core.st, lenS)); };
+  $('#style').onchange = eta; $$('[data-eq]').forEach(b => b.onclick = () => { $$('[data-eq]').forEach(x => x.classList.remove('on')); b.classList.add('on'); eq = b.dataset.eq; eta(); }); eta();
+  const expectNow = () => estMin($('#style').value, eq, core.styles, core.st, lenS);
+  const saveMeta = () => updJSON(metaPath(id), x => { x.lesson = $('#lesson').value.trim(); x.mascot_outro = $('#mascot').classList.contains('on'); x.style = $('#style').value; x.q3d = eq; return x; });
+  $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم', expectNow()); };
   $('#replan').onclick = async () => { if (!await ask('بيرسم المشاهد من الصفر، وتعديلاتك على المشاهد بتروح. أكمل؟', 'ارسمها من جديد', true)) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
-  const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة'); };
+  const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة', expectNow() + 1); };
 }
 
 async function vRecord(id, kind) {
@@ -492,7 +565,7 @@ async function vPublish(id) {
 }
 
 async function vQueue() {
-  const { s, q } = await loadCore();
+  const core = await loadCore(); const { s, q } = core;
   const metas = await Promise.all(q.items.map(getMeta));
   page(`<div class="row"><h1 class="grow">قائمة المقاطع</h1><a class="btn pri sm" href="#add">+ أضف</a></div>
     ${q.items.length <= (s.alert_threshold || 2) ? `<div class="banner">باقي ${num(q.items.length)} مقاطع. بنذكّرك لما توصل ${num(s.alert_threshold || 2)}.</div>` : ''}
@@ -511,20 +584,29 @@ async function vQueue() {
   $$('[data-del]').forEach(b => b.onclick = async () => { if (!await ask('تحذف المقطع من القائمة؟', 'احذف', true)) return; await updJSON('data/queue.json', x => { x.items = x.items.filter(y => y !== b.dataset.del); return x; }); route(); });
   const byId = Object.fromEntries(metas.map(m => [m.id, m]));
   $$('[data-go]').forEach(b => b.onclick = async () => {
-    const m = byId[b.dataset.go]; b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    if (b.disabled) return; const m = byId[b.dataset.go];
+    const ch = await chooser({ title: 'قبل ما نبدأ', styles: core.styles, st: core.st, s, cur: m, withLength: !!(m.generated && !m.story), okText: '✦ ابدأ' });
+    if (!ch) return;
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    await updJSON(metaPath(m.id), x => ({ ...x, style: ch.style, q3d: ch.q3d, ...(m.generated && !m.story ? { length: ch.length, pace: ch.pace } : {}) }));
     const act = m.status === 'failed' ? (m.failed_action || (m.generated ? 'topic' : 'process')) : m.generated && !m.story ? 'topic' : m.status === 'ready' ? 'render' : 'process';
-    try { await dispatch(act, m.id, '', act === 'topic' ? 'كتابة القصة ورسمها' : act === 'process' ? 'تفريغ المقطع' : 'رسم الحلقة'); toast('بدأ الشغل، وبيجيك إشعار لما يخلص', 'ok'); route(true); }
+    try { await dispatch(act, m.id, '', act === 'topic' ? 'كتابة القصة ورسمها' : act === 'process' ? 'تفريغ المقطع' : 'رسم الحلقة', act === 'process' ? 3 : ch.est); toast('بدأ. الوقت المتوقع ' + fmtMin(act === 'process' ? 3 : ch.est), 'ok'); route(true); }
     catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'جهّزها الحين'; }
   });
+  let making = false;
   $$('[data-mk]').forEach(b => b.onclick = async () => {
-    const i = +b.dataset.mk, idea = q.ideas[i]; b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    if (making) return; making = true; $$('[data-mk]').forEach(x => x.disabled = true);
+    const i = +b.dataset.mk, idea = q.ideas[i];
+    const ch = await chooser({ title: 'قبل ما نبدأ: «' + idea.text + '»', styles: core.styles, st: core.st, s, withLength: true, okText: '✦ اصنعها' });
+    if (!ch) { making = false; $$('[data-mk]').forEach(x => x.disabled = false); return; }
+    b.innerHTML = '<span class="spin"></span>';
     try {
       const id = newId();
-      await putJSON(metaPath(id), { id, status: 'new', created: new Date().toISOString(), topic: idea.text, title: '', source_name: '', generated: true, style: 'auto', mascot_outro: true });
+      await putJSON(metaPath(id), { id, status: 'new', created: new Date().toISOString(), topic: idea.text, title: '', source_name: '', generated: true, style: ch.style, q3d: ch.q3d, length: ch.length, pace: ch.pace, mascot_outro: true });
       await updJSON('data/queue.json', x => { x.ideas = (x.ideas || []).filter(y => (y.id || y.text) !== (idea.id || idea.text)); x.items = x.items || []; x.items.unshift(id); return x; });
-      await dispatch('topic', id, '', 'كتابة القصة ورسمها');
-      toast('Claude يكتب القصة الحين ويرسمها (٧ دقايق تقريبًا)', 'ok'); route(true);
-    } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'اصنعها الحين'; }
+      await dispatch('topic', id, '', 'كتابة القصة ورسمها', ch.est + 3);
+      toast('بدأ. الوقت المتوقع ' + fmtMin(ch.est + 3), 'ok'); route(true);
+    } catch (e) { toast(e.message, 'err'); making = false; $$('[data-mk]').forEach(x => x.disabled = false); b.textContent = '✦ اصنعها الحين'; }
   });
   $$('[data-di]').forEach(b => b.onclick = async () => { await updJSON('data/queue.json', x => { x.ideas.splice(+b.dataset.di, 1); return x; }); route(); });
   $('#addIdea').onclick = async () => { const v = $('#idea').value.trim(); if (!v) return; await updJSON('data/queue.json', x => { x.ideas = x.ideas || []; x.ideas.push({ id: newId(), text: v }); return x; }); route(); };
@@ -541,7 +623,7 @@ async function vAdd(prefill = '') {
     <div><label class="l" for="ti">عنوان مبدئي</label><input type="text" id="ti"></div>
     <b>٢. ملف الصوت</b><label class="drop" for="file">${ICON.up}<span>اختر ملف من جوالك</span><span class="mut small">MP3 أو M4A أو WAV، أقل من ٤٠ ميقا</span></label>
     <input type="file" id="file" accept="audio/*,video/mp4" hidden><div id="fname" class="banner ok" style="display:none"></div>
-    <b>٣. الستايل</b><div class="pills">${[['auto', 'تلقائي (ينوّع)']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, x.name])).map(([v, t], i) => `<button data-st="${esc(v)}" class="${i === 0 ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`, null,
+    <b>٣. الستايل</b><div class="pills">${[['auto', 'تلقائي (ينوّع)']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : '')])).map(([v, t], i) => `<button data-st="${esc(v)}" class="${i === 0 ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`, null,
     `<div class="btns"><button class="btn pri" id="go">أضف للقائمة</button></div>`);
   const look = async () => { const u = $('#url').value.trim(); if (!/^https?:/.test(u)) return;
     try { const j = await (await fetch('https://noembed.com/embed?url=' + encodeURIComponent(u))).json();
@@ -569,20 +651,31 @@ async function vAdd(prefill = '') {
 }
 
 async function vStyles() {
-  const { s, styles } = await loadCore();
+  const { s, own } = await loadCore();
+  const styles = own;
   const thumbs = await Promise.all(styles.map(x => media('styles', x.id + '.jpg')));
   let file = null;
+  const LINE = ['بدون خطوط', 'خطوط رفيعة', 'خطوط متوسطة', 'خطوط سميكة'];
   page(`<h1>مكتبة الستايلات</h1>
-    <div class="grid2">${styles.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0">${thumbs[i] ? `<img src="${thumbs[i]}" alt="" style="width:100%;height:120px;object-fit:cover">` : '<div style="height:120px;background:var(--s2)"></div>'}
-      <div style="padding:10px 12px"><b>${esc(x.name || x.owner_name)}</b><div class="mut small">${x.status === 'ready' ? 'جاهز' : 'يتحلل…'}</div>
-      <button class="btn sm ghost" data-rm="${esc(x.id)}" style="margin-top:6px;width:100%">احذف</button></div></div>`).join('')}</div>
-    ${styles.length ? '' : '<div class="empty">ما فيه ستايلات للحين. الشكل الافتراضي هو اللي يستخدم.</div>'}
+    <h2 class="mut">جاهزة</h2>
+    <div class="grid2">${BUILT.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><img src="styles/${x.id}.jpg" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><span class="tag3">${x.tag}</span></div>
+      <div style="padding:10px 12px"><b>${esc(x.name)}</b><div class="mut small">${esc(x.desc)}</div></div></div>`).join('')}</div>
+    <div class="mut small">تختار الستايل لكل حلقة من المحرّر. الـ3D يحتاج تقريبًا ساعة للحلقة.</div>
+    <h2 class="mut">ستايلاتك</h2>
+    <div class="grid2">${styles.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative">${thumbs[i] ? `<img src="${thumbs[i]}" alt="" style="width:100%;height:120px;object-fit:cover;display:block">` : '<div style="height:120px;background:var(--s2)"></div>'}${x.engine ? `<span class="tag3">${x.engine === '3d' ? '3D' : '2D'}</span>` : ''}</div>
+      <div style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b>${esc(x.name || x.owner_name)}</b><div class="mut small">${x.status === 'ready' ? (x.technique ? esc(x.technique) : 'جاهز') : 'يتحلل…'}</div>
+      ${x.swatches ? `<div class="pal">${x.swatches.map(c => `<i style="background:${esc(c)}" title="${esc(c)}"></i>`).join('')}</div>` : ''}
+      ${x.status === 'ready' && x.line !== undefined ? `<div class="mut small">${LINE[x.line] || ''}</div>` : ''}
+      ${x.status === 'ready' && x.swatches && x.use_palette === undefined ? `<div class="small"><b>تستخدم ألوانه؟</b></div><div class="btns"><button class="btn sm pri" data-pal="${esc(x.id)}" data-v="1">إيه</button><button class="btn sm" data-pal="${esc(x.id)}" data-v="0">لا</button></div>`
+        : x.use_palette !== undefined ? `<button class="btn sm ghost" data-pal="${esc(x.id)}" data-v="${x.use_palette ? 0 : 1}">${x.use_palette ? '✓ يستخدم ألوانه · غيّر' : 'الألوان الأصلية · غيّر'}</button>` : ''}
+      <button class="btn sm ghost" data-rm="${esc(x.id)}">احذف</button></div></div>`).join('')}</div>
+    ${styles.length ? '' : '<div class="mut">ما عندك ستايلات خاصة للحين. ارفع فيديو عاجبك، وClaude يطلّع ألوانه وطريقة رسمه.</div>'}
     <div class="card"><b>ستايل جديد</b>
       <label class="drop" for="vf">${ICON.up}<span>ارفع فيديو عاجبك</span><span class="mut small">أقل من ٤٠ ميقا</span></label><input type="file" id="vf" accept="video/*" hidden>
       <div id="vn" class="mut"></div>
       <label class="l" for="nm">اسم الستايل</label><input type="text" id="nm" placeholder="مثلاً: ليل وفوانيس">
       <label class="l" for="nt">ملاحظاتك عليه</label><textarea id="nt" rows="3" placeholder="مثلاً: أبي الألوان الدافية هذي، بس الحركة أسرع والخط أكبر"></textarea>
-      <div class="mut small">Claude يقص لقطات من الفيديو، ويحللها مع ملاحظاتك، ويحفظها كستايل تختاره لأي حلقة.</div>
+      <div class="mut small">Claude يقص لقطات من الفيديو، ويطلّع ألوانه وسمك خطوطه وطريقة رسمه وهل هو 2D أو 3D، ويحفظه كستايل تختاره لأي حلقة.</div>
       <button class="btn pri" id="an">حلّل واحفظ</button></div>
     ${sw('mix', s.mix_styles, 'نوّع بين الستايلات تلقائي', 'عشان القناة ما تبان قالب واحد')}`, 'styles');
   $('#vf').onchange = e => { file = e.target.files[0]; if (file) $('#vn').textContent = '✓ ' + file.name; };
@@ -594,12 +687,15 @@ async function vStyles() {
     await updJSON('data/styles.json', x => { x = Array.isArray(x) ? x : []; x.push({ id, owner_name: $('#nm').value.trim(), owner_notes: $('#nt').value.trim(), status: 'analysing' }); return x; }, []);
     await dispatch('style', id, '', 'تحليل الستايل'); route();
   };
+  $$('[data-pal]').forEach(b => b.onclick = async () => { const v = b.dataset.v === '1'; b.disabled = true;
+    await updJSON('data/styles.json', x => x.map(y => y.id === b.dataset.pal ? { ...y, use_palette: v } : y), []);
+    toast(v ? 'بيستخدم ألوان الفيديو' : 'بيستخدم الألوان الأصلية', 'ok'); route(true); });
   $$('[data-rm]').forEach(b => b.onclick = async () => { if (!await ask('تحذف الستايل؟', 'احذف', true)) return; await updJSON('data/styles.json', x => x.filter(y => y.id !== b.dataset.rm), []); route(); });
   bindSw('mix', v => updJSON('data/settings.json', x => { x.mix_styles = v; return x; }));
 }
 
 async function vSettings() {
-  const { s } = await loadCore();
+  const core = await loadCore(); const { s } = core;
   const prov = s.llm_provider === 'groq' ? 'groq' : (s.claude_model || '').includes('sonnet') ? 'sonnet' : 'haiku';
   page(`<h1>الإعدادات</h1>
     <h2 class="mut">الجدول والمراجعة</h2>
@@ -608,11 +704,21 @@ async function vSettings() {
       <span class="l">لو ما راجعت الحلقة</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">ينتظرني</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">ينشر لحاله</button></div></div>
     ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ')}
     <div class="card row"><span class="grow">نبّهني لما يبقى في القائمة</span><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}" style="width:80px"></div>
+    <h2 class="mut">الحلقات التلقائية</h2>
+    <div class="card"><label class="l" for="dSt">الستايل الافتراضي</label><select id="dSt">${[['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : '')])).map(([v, t]) => `<option value="${esc(v)}" ${(s.default_style || 'auto') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-dq="${v}" class="${(s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <span class="l">طول القصص اللي يكتبها Claude</span><div class="seg">${LENS.map(([v, t]) => `<button data-dl="${v}" class="${(+s.story_seconds || 60) === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="mut small" id="dEta"></div></div>
+    <h2 class="mut">استهلاك Claude</h2>
+    <div class="card" id="usage">${usageCard(s, core.st)}</div>
     <h2 class="mut">الذكاء الاصطناعي</h2>
     <div class="card"><span class="l">نموذج كتابة المشاهد</span><div class="seg"><button data-pv="haiku" class="${prov === 'haiku' ? 'on' : ''}">Claude Haiku</button><button data-pv="sonnet" class="${prov === 'sonnet' ? 'on' : ''}">Claude Sonnet</button><button data-pv="groq" class="${prov === 'groq' ? 'on' : ''}">مجاني</button></div>
       <div class="mut small">هايكو رخيص ويكفي. سونيت أذكى بس أغلى. المجاني ببلاش.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
-      <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <span class="l">رتم الراوي</span><div class="seg">${PACES.map(([v, t]) => `<button data-tp="${v}" class="${(s.tts_pace || 'normal') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+    ${sw('tash', s.tashkeel !== false, 'تشكيل نص الراوي', 'Claude يشكّل القصة (ضمة وفتحة وكسرة) عشان الراوي ينطق صح')}
+    ${sw('ctash', !!s.caption_tashkeel, 'أظهر التشكيل في الكتابة على الفيديو', 'مثل المقاطع اللي فيها الكلام مشكّل')}
     <h2 class="mut">المظهر</h2>
     <div class="card"><label class="l" for="an">اسم التطبيق</label><input type="text" id="an" value="${esc(appName())}">
       <span class="l">لون التطبيق</span>
@@ -652,6 +758,18 @@ async function vSettings() {
       <button class="btn ghost" id="out">غيّر بيانات الاتصال</button></div>`, 'settings');
   let nr = s.if_no_review || 'wait', pv = prov;
   $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr; });
+  const cs = $('#credSv'); if (cs) cs.onclick = async () => { const v = +$('#cred').value; const base = ((core.st.usage || {}).total || {}).cost || 0;
+    await updJSON('data/settings.json', x => { x.credit_usd = v || 0; x.credit_base = base; return x; }); s.credit_usd = v; s.credit_base = base; $('#usage').innerHTML = usageCard(s, core.st); toast('انحفظ، وبيحسب الباقي من الحين', 'ok'); vSettings(); };
+  $$('[data-tp]').forEach(b => b.onclick = () => { $$('[data-tp]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.tts_pace = b.dataset.tp; return x; }); });
+  bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
+  bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
+  const dEta = () => { const lead = estMin($('#dSt').value, s.quality_3d, core.styles, core.st, +s.story_seconds || 60);
+    $('#dEta').textContent = `⏱ الرسم ياخذ تقريبًا ${fmtMin(lead)}، فالتجهيز التلقائي يبدأ قبل النشر بـ${fmtMin(lead + 15 + 60 * Math.max(1, +s.review_hours || 2))} عشان تلحق تراجع.`; };
+  const saveD = (k, v) => { s[k] = v; dEta(); return updJSON('data/settings.json', x => { x[k] = v; return x; }); };
+  $('#dSt').onchange = () => saveD('default_style', $('#dSt').value);
+  $$('[data-dq]').forEach(b => b.onclick = () => { $$('[data-dq]').forEach(x => x.classList.remove('on')); b.classList.add('on'); saveD('quality_3d', b.dataset.dq); });
+  $$('[data-dl]').forEach(b => b.onclick = () => { $$('[data-dl]').forEach(x => x.classList.remove('on')); b.classList.add('on'); saveD('story_seconds', +b.dataset.dl); });
+  dEta();
   $$('[data-pv]').forEach(b => b.onclick = () => { $$('[data-pv]').forEach(x => x.classList.remove('on')); b.classList.add('on'); pv = b.dataset.pv; });
   bindSw('rt', () => { }); bindSw('sub', () => { });
   const mark = (sel, b) => { $$(sel).forEach(x => x.classList.remove('on')); if (b) b.classList.add('on'); };
