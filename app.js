@@ -49,6 +49,12 @@ const num = n => Number(n || 0).toLocaleString('ar-SA');
 const fmtT = s => { s = Math.max(0, s || 0); return `${num(Math.floor(s / 60))}:${String(Math.floor(s % 60)).padStart(2, '0').replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d])}`; };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: (window.SETTINGS || {}).timezone || 'Asia/Riyadh' });
 const NATIVE = () => window.RuknNative && window.RuknNative.postMessage;
+async function downloadEp(id, title) {   // fast: hand the direct link to the browser / downloads, no copy through the app
+  const u = await mediaStream(id, 'video.mp4');
+  if (!u) return toast('الفيديو مو موجود', 'err');
+  if (/^https?:/.test(u)) { toast('بدأ التنزيل، شوف التنزيلات في جوالك', 'ok'); if (NATIVE()) location.href = u; else { const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); } return; }
+  return saveVideo(u, title);
+}
 async function saveVideo(url, title) {
   const name = ((title || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) || 'video') + '.mp4';
   if (NATIVE()) { toast('يحفظ في المعرض…'); const b = await (await fetch(url)).blob();
@@ -520,7 +526,7 @@ async function vEditor(id) {
   mountPlayers();
   const rt = $('#retry'); if (rt) rt.onclick = async () => { const act = m.failed_action || (m.generated && !m.story ? 'topic' : 'render'); rt.disabled = true; rt.innerHTML = '<span class="spin"></span>';
     try { await dispatch(act, id, '', act === 'publish' ? 'رفع الحلقة على يوتيوب' : act === 'topic' ? 'كتابة القصة ورسمها' : 'رسم الحلقة'); toast('بدأ من جديد', 'ok'); route(true); } catch (e) { toast(e.message, 'err'); rt.disabled = false; } };
-  const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span> يحمّل…'; const u = await media(id, 'video.mp4'); dt.textContent = '⬇ نزّل الفيديو'; if (u) saveVideo(u, m.title); else toast('الفيديو مو موجود', 'err'); };
+  const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span>'; await downloadEp(id, m.title); dt.textContent = '⬇ نزّل الفيديو'; };
   $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
   const askEdit = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
@@ -758,6 +764,10 @@ async function vSettings() {
       <div class="mut small">هايكو رخيص ويكفي. سونيت أذكى بس أغلى. المجاني ببلاش.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <span class="l">نوع الراوي</span><div class="seg"><button data-nr="edge" class="${s.narrator !== 'eleven' ? 'on' : ''}">مايكروسوفت · مجاني</button><button data-nr="eleven" class="${s.narrator === 'eleven' ? 'on' : ''}">ElevenLabs · أطبع</button></div>
+      <div id="elBox" style="display:${s.narrator === 'eleven' ? 'flex' : 'none'};flex-direction:column;gap:8px">
+        <label class="l" for="elv">رقم الصوت (Voice ID) من ElevenLabs</label><div class="row"><input type="text" id="elv" dir="ltr" value="${esc(s.eleven_voice || '')}" placeholder="مثلاً: 21m00Tcm4TlvDq8ikWAM" class="grow"><button class="btn sm" id="elvSv">احفظ</button></div>
+        <div class="mut small">اختر صوت خليجي من <a href="https://elevenlabs.io/app/voice-library?language=ar" target="_blank">مكتبة الأصوات</a> واضغط عليه، وانسخ الـ Voice ID. والمفتاح تحطه تحت في «الربط بالخدمات». المجاني فيه ١٠ دقايق بالشهر ولا يسمح بالاستخدام التجاري، وللقنوات المربحة تحتاج اشتراك Starter. ولو صار فيه مشكلة، يرجع للصوت المجاني لحاله.</div></div>
       <span class="l">رتم الراوي</span><div class="seg">${PACES.map(([v, t]) => `<button data-tp="${v}" class="${(s.tts_pace || 'normal') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     ${sw('tash', s.tashkeel !== false, 'تشكيل نص الراوي', 'Claude يشكّل القصة (ضمة وفتحة وكسرة) عشان الراوي ينطق صح')}
     ${sw('ctash', !!s.caption_tashkeel, 'أظهر التشكيل في الكتابة على الفيديو', 'مثل المقاطع اللي فيها الكلام مشكّل')}
@@ -785,7 +795,7 @@ async function vSettings() {
     <h2 class="mut">الربط بالخدمات</h2>
     <div class="card"><div class="mut small">المفاتيح تنحفظ مشفّرة في أسرار GitHub مباشرة، وما تنحفظ في الجوال.</div>
       ${[['ANTHROPIC_API_KEY', 'مفتاح Claude', 'sk-ant-…'], ['GROQ_API_KEY', 'مفتاح Groq', 'gsk_…'], ['NTFY_TOPIC', 'قناة الإشعارات ntfy', 'rukn-…'],
-        ['YT_CLIENT_ID', 'يوتيوب: Client ID', '….apps.googleusercontent.com'], ['YT_CLIENT_SECRET', 'يوتيوب: Client secret', 'GOCSPX-…'], ['YT_REFRESH_TOKEN', 'يوتيوب: Refresh token', '1//…']]
+        ['YT_CLIENT_ID', 'يوتيوب: Client ID', '….apps.googleusercontent.com'], ['YT_CLIENT_SECRET', 'يوتيوب: Client secret', 'GOCSPX-…'], ['YT_REFRESH_TOKEN', 'يوتيوب: Refresh token', '1//…'], ['ELEVEN_API_KEY', 'مفتاح ElevenLabs (اختياري، للراوي)', 'sk_…']]
         .map(([k, t, ph]) => `<div><label class="l" for="sec_${k}">${t} <span id="st_${k}" class="small"></span></label><div class="row"><input type="text" id="sec_${k}" dir="ltr" placeholder="${ph}" autocomplete="off" class="grow"><button class="btn sm" data-sec="${k}">احفظ</button></div></div>`).join('')}
     </div>
     <h2 class="mut">القناة</h2>
@@ -803,6 +813,9 @@ async function vSettings() {
   const cs = $('#credSv'); if (cs) cs.onclick = async () => { const v = +$('#cred').value; const base = ((core.st.usage || {}).total || {}).cost || 0;
     await updJSON('data/settings.json', x => { x.credit_usd = v || 0; x.credit_base = base; return x; }); s.credit_usd = v; s.credit_base = base; $('#usage').innerHTML = usageCard(s, core.st); toast('انحفظ، وبيحسب الباقي من الحين', 'ok'); vSettings(); };
   $$('[data-tp]').forEach(b => b.onclick = () => { $$('[data-tp]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.tts_pace = b.dataset.tp; return x; }); });
+  $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); $('#elBox').style.display = b.dataset.nr === 'eleven' ? 'flex' : 'none';
+    updJSON('data/settings.json', x => { x.narrator = b.dataset.nr; return x; }); });
+  $('#elvSv').onclick = async () => { await updJSON('data/settings.json', x => { x.eleven_voice = $('#elv').value.trim(); return x; }); toast('انحفظ رقم الصوت', 'ok'); };
   bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
   bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
   const dEta = () => { const lead = estMin($('#dSt').value, s.quality_3d, core.styles, core.st, +s.story_seconds || 60);
