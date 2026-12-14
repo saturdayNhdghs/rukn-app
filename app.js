@@ -8,24 +8,32 @@ const blobs = {};        // media cache
 let busy = JSON.parse(localStorage.getItem('rukn_busy') || 'null');
 const ACCENTS = ['#F2B544', '#E8A33D', '#F07C3E', '#E5534B', '#D6457A', '#B05CF0', '#7C6CF2', '#4F7DF0', '#2FA4E7', '#1FB5A8', '#4FC1A6', '#6CBF5A', '#A5C243', '#8E8E8E'];
 const BGS = ['#0F1B1E', '#0D1424', '#16111F', '#1C140E', '#121212', '#F6F3EC', '#FFFFFF', '#EEF4FB', '#EEF7EE', '#FBEFF2'];
+const FONTS = [['Tajawal', 'تجوّل'], ['Almarai', 'المراعي'], ['Cairo', 'القاهرة'], ['Noto Kufi Arabic', 'كوفي'], ['Readex Pro', 'ريدكس'], ['Changa', 'تشانجا'], ['El Messiri', 'المسيري'], ['IBM Plex Sans Arabic', 'بلكس']];
+function loadFont(f) {
+  let l = document.getElementById('gfont');
+  if (!l) { l = document.createElement('link'); l.id = 'gfont'; l.rel = 'stylesheet'; document.head.appendChild(l); }
+  l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f) + ':wght@400;500;700&display=swap';
+  document.documentElement.style.setProperty('--font', `'${f}', system-ui, sans-serif`);
+}
 const SHAPES = [['classic', 'كلاسيكي'], ['soft', 'ناعم'], ['modern', 'عصري']];
 function hx(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
 function toHex(c) { return '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join(''); }
 function mixc(a, b, k) { const x = hx(a), y = hx(b); return toHex(x.map((v, i) => v + (y[i] - v) * k)); }
 function lum(h) { const [r, g, b] = hx(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; }
 const onColor = h => lum(h) > .45 ? '#121414' : '#FFFFFF';
-function look() { return Object.assign({ accent: '#F2B544', bg: '#0F1B1E', shape: 'classic', font: 1 }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
+function look() { return Object.assign({ accent: '#F2B544', bg: '#0F1B1E', shape: 'classic', font: 1, family: 'Tajawal' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
 function applyLook(L) {
-  L = L || look(); const dark = lum(L.bg) < .2, acc = L.accent, ok = '#4FC1A6', warn = '#F0A030';
+  L = L || look(); const dark = lum(L.bg) < .2, acc = L.accent, ok = dark ? mixc(acc, '#FFFFFF', .25) : mixc(acc, '#000000', .2), warn = acc;
   const W = dark ? '#FFFFFF' : '#000000';
   const v = dark ? { s1: mixc(L.bg, W, .06), s2: mixc(L.bg, W, .11), s3: mixc(L.bg, W, .03), line: mixc(L.bg, W, .13), line2: mixc(L.bg, W, .2),
       tx: '#EEF3F1', tx2: '#CFE0DC', mut: mixc('#EEF3F1', L.bg, .35), chipbg: mixc(L.bg, acc, .22), chiptx: acc,
-      warnbg: mixc(L.bg, warn, .16), warntx: '#F7D9A0', okbg: mixc(L.bg, ok, .2), oktx: '#B9E5D8', badbg: mixc(L.bg, '#E5534B', .22) }
+      warnbg: mixc(L.bg, acc, .14), warntx: mixc(acc, '#FFFFFF', .55), okbg: mixc(L.bg, acc, .2), oktx: mixc(acc, '#FFFFFF', .6), badbg: mixc(L.bg, '#E5534B', .22) }
     : { s1: mixc(L.bg, '#FFFFFF', .75), s2: mixc(L.bg, W, .06), s3: mixc(L.bg, '#FFFFFF', .6), line: mixc(L.bg, W, .1), line2: mixc(L.bg, W, .18),
       tx: '#1D2422', tx2: '#33403C', mut: '#5E6A66', chipbg: mixc(L.bg, acc, .2), chiptx: mixc(acc, '#000000', .45),
-      warnbg: mixc(L.bg, warn, .18), warntx: '#6B4208', okbg: mixc(L.bg, ok, .22), oktx: '#1E5E4F', badbg: mixc(L.bg, '#E5534B', .18) };
+      warnbg: mixc(L.bg, acc, .14), warntx: mixc(acc, '#000000', .55), okbg: mixc(L.bg, acc, .18), oktx: mixc(acc, '#000000', .55), badbg: mixc(L.bg, '#E5534B', .18) };
   Object.assign(v, { bg: L.bg, acc, onacc: onColor(acc), acc2: ok, onacc2: onColor(ok), warn: dark ? '#F0A88E' : '#B3412B' });
   const r = document.documentElement.style; Object.entries(v).forEach(([n, x]) => r.setProperty('--' + n, x));
+  loadFont(L.family || 'Tajawal');
   if (document.body) { document.body.className = 'st-' + L.shape; document.body.style.zoom = L.font || 1; }
   const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = L.bg;
 }
@@ -59,7 +67,7 @@ function toast(msg, type, ms = 3500) {
   document.body.appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400);
 }
 function celebrate() {
-  const cols = [getComputedStyle(document.documentElement).getPropertyValue('--acc'), getComputedStyle(document.documentElement).getPropertyValue('--acc2'), '#FF7AA2', '#8FD3FF', '#FFFFFF'];
+  const cols = [getComputedStyle(document.documentElement).getPropertyValue('--acc'), getComputedStyle(document.documentElement).getPropertyValue('--acc2'), '#FFFFFF'];
   for (let i = 0; i < 36; i++) {
     const c = document.createElement('i'); c.className = 'confetti';
     c.style.left = Math.random() * 100 + 'vw'; c.style.background = cols[i % cols.length];
@@ -156,12 +164,38 @@ async function dispatch(action, id = '', arg = '', label = '') {
   busy = { action, id, label: label || action, at: Date.now() }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
   showBusy(); pollBusy();
 }
+// expected minutes per job, used for a smooth progress estimate between real step updates
+const EXPECT = { process: 2.5, render: 5, replan: 6, edit: 6, publish: 3, style: 2.5, prepare: 7, topic: 7 };
+const STEP_AR = [[/Set up job|checkout/i, 'يجهّز الجهاز'], [/System packages|setup-python|pip/i, 'يثبّت الأدوات'], [/^Run$/i, 'يشتغل على طلبك'], [/Save data/i, 'يحفظ النتيجة'], [/Post|Complete/i, 'يختم']];
+let prog = { pct: 0, stage: 'بانتظار دوره', steps: 0 };
 function showBusy() {
   let el = $('.busy');
   if (!busy) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.className = 'busy'; document.body.appendChild(el); }
-  const m = Math.floor((Date.now() - busy.at) / 60000);
-  el.innerHTML = `<span class="spin"></span><span class="grow"><b>جاري الحين: ${esc(busy.label)}</b><br><small>${m ? `صار له ${num(m)} دقيقة · ` : ''}ياخذ عادة ٢ إلى ٤ دقايق، وبيجيك إشعار لما يخلص</small></span>`;
+  if (!el) { el = document.createElement('div'); el.className = 'busy'; el.innerHTML = '<span class="spin"></span><span class="grow"><b class="t"></b><br><small class="s"></small><div class="bar"><i></i></div></span><span class="pct"></span>'; document.body.appendChild(el); }
+  const mins = (Date.now() - busy.at) / 60000, exp = EXPECT[busy.action] || 4;
+  const timePct = Math.min(92, 100 * (1 - Math.exp(-1.6 * mins / exp)));
+  const pct = Math.round(Math.max(prog.pct, timePct));
+  const left = Math.max(0, exp - mins);
+  el.querySelector('.t').textContent = 'جاري الحين: ' + busy.label;
+  el.querySelector('.s').textContent = `${prog.stage} · ${left > 0.6 ? 'باقي تقريبًا ' + num(Math.ceil(left)) + ' دقيقة' : 'قرّب يخلص'} · بيجيك إشعار`;
+  el.querySelector('.bar i').style.width = pct + '%';
+  el.querySelector('.pct').textContent = num(pct) + '٪';
+}
+setInterval(() => { if (busy) showBusy(); }, 2000);
+async function readSteps(run) {
+  try {
+    const j = await gh(`${repo()}/actions/runs/${run.id}/jobs`);
+    const work = (j.jobs || []).find(x => x.name === 'work'); if (!work) { prog.stage = 'يقرر وش يسوي'; return; }
+    const steps = work.steps || []; const done = steps.filter(s => s.status === 'completed').length;
+    const cur = steps.find(s => s.status === 'in_progress');
+    if (cur) prog.stage = (STEP_AR.find(([r]) => r.test(cur.name)) || [0, 'يشتغل'])[1];
+    // the Run step is most of the time; weight it so the bar keeps moving
+    const runStep = steps.find(s => s.name === 'Run');
+    let pct = steps.length ? 100 * done / steps.length : 0;
+    if (runStep && runStep.status === 'in_progress') pct = Math.max(pct, 35);
+    if (runStep && runStep.status === 'completed') pct = Math.max(pct, 90);
+    prog.pct = Math.min(98, pct);
+  } catch (e) { }
 }
 let pollT;
 async function pollBusy() {
@@ -170,15 +204,16 @@ async function pollBusy() {
     const j = await gh(`${repo()}/actions/workflows/${WF}/runs?event=workflow_dispatch&per_page=3`);
     const run = (j.workflow_runs || []).find(r => new Date(r.created_at).getTime() > busy.at - 60000);
     const done = busy.label;
+    if (run && run.status !== 'completed') await readSteps(run); else if (!run) prog.stage = 'بانتظار دوره';
     if (run && run.status === 'completed') {
-      const ok = run.conclusion === 'success'; busy = null; localStorage.removeItem('rukn_busy'); showBusy();
+      const ok = run.conclusion === 'success'; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = null; localStorage.removeItem('rukn_busy'); showBusy();
       Object.keys(blobs).forEach(k => delete blobs[k]); clearCache();
       if (ok) celebrate();
       toast(ok ? `تم: ${done}` : `ما نجح: ${done}. افتح الإشعار أو سجل GitHub عشان تعرف السبب`, ok ? 'ok' : 'err', 5000); route(); return;
     }
     if (Date.now() - busy.at > 45 * 60000) { busy = null; localStorage.removeItem('rukn_busy'); }
   } catch (e) { }
-  showBusy(); pollT = setTimeout(pollBusy, 15000);
+  showBusy(); pollT = setTimeout(pollBusy, 8000);
 }
 
 async function putSecret(name, value) {
@@ -214,6 +249,10 @@ const newId = () => new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-
 
 // ------------------------------------------------------------------ layout
 function page(html, tab, foot = '') {
+  const go = () => paint(html, tab, foot);
+  if (!SILENT && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go();
+}
+function paint(html, tab, foot) {
   $('#app').innerHTML = `<main>${html}</main>` + (foot ? `<div class="foot"><div>${foot}</div></div>` :
     tab ? `<nav class="tabs">${[['home', 'الرئيسية', ICON.home], ['queue', 'القائمة', ICON.list], ['styles', 'الستايلات', ICON.pal], ['settings', 'الإعدادات', ICON.set]]
       .map(([h, t, i]) => `<a href="#${h}" class="${h === tab ? 'on' : ''}"><i class="ic">${i}</i>${t}</a>`).join('')}</nav>` : '');
@@ -259,7 +298,7 @@ async function vHome() {
       <div class="stat"><b>${num(q.ideas.length)}</b><span class="mut small">أفكار</span></div>
       <div class="stat"><b>${esc(s.publish_time || '18:00')}</b><span class="mut small">وقت النشر</span></div></div>
     <h2>آخر الحلقات</h2>
-    ${recent.map(m => `<a class="card row" href="#editor=${m.id}" style="color:var(--tx)"><div class="grow"><div>${esc(m.title || m.id)}</div><div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}</div></div>${chip(m.status)}</a>`).join('') || `<div class="empty">${ART}<b>ما فيه حلقات للحين</b><br>ابدأ بإضافة أول مقطع</div>`}
+    ${recent.map(m => `<a class="card row" href="#editor=${m.id}" style="color:var(--tx)"><div class="grow"><div>${esc(m.title || 'حلقة ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</div><div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}</div></div>${chip(m.status)}</a>`).join('') || `<div class="empty">${ART}<b>ما فيه حلقات للحين</b><br>ابدأ بإضافة أول مقطع</div>`}
     <a class="btn pri" href="#add">+ أضف مقطع</a>`, 'home');
   const p = $('#prepNow'); if (p) p.onclick = () => dispatch('prepare', today(), '', 'تجهيز حلقة اليوم');
 }
@@ -403,8 +442,8 @@ async function vQueue() {
   page(`<div class="row"><h1 class="grow">قائمة المقاطع</h1><a class="btn pri sm" href="#add">+ أضف</a></div>
     ${q.items.length <= (s.alert_threshold || 2) ? `<div class="banner">باقي ${num(q.items.length)} مقاطع. بنذكّرك لما توصل ${num(s.alert_threshold || 2)}.</div>` : ''}
     <div class="seg"><button data-o="seq" class="${s.order !== 'random' ? 'on' : ''}">بالترتيب</button><button data-o="random" class="${s.order === 'random' ? 'on' : ''}">عشوائي</button></div>
-    ${metas.map((m, i) => `<div class="card"><div class="row"><span class="chip n">${num(i + 1)}</span><div class="grow"><div>${esc(m.title || m.topic || m.id)}</div>
-      <div class="mut small">${esc(m.source_name || (m.generated ? 'قصة مولّدة' : ''))}${m.duration ? ' · ' + fmtT(m.duration) : ''}${m.flagged ? ` · ${num(m.flagged)} أسطر تحتاج نظرة` : ''}</div></div>${chip(m.status)}</div>
+    ${metas.map((m, i) => `<div class="card"><div class="row"><span class="chip n">${num(i + 1)}</span><div class="grow"><div>${esc(m.title || m.topic || 'مقطع ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</div>
+      <div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}${m.duration ? ' · ' + fmtT(m.duration) : ''}${m.flagged ? ` · ${num(m.flagged)} أسطر تحتاج نظرة` : ''}</div></div>${chip(m.status)}</div>
       <div class="btns"><a class="btn sm" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${m.id}">افتح</a><button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''}>لفوق</button><button class="btn sm ghost" data-del="${m.id}">احذف</button></div></div>`).join('') || `<div class="empty">${ART}<b>القائمة فاضية</b><br>أضف مقاطع عشان يكون عندك حلقات كل يوم</div>`}
     <h2>أفكار بدون صوت</h2><div class="mut">Claude يكتب القصة ويطلّع لها صوت راوي، وتراجعها قبل النشر</div>
     ${q.ideas.map((x, i) => `<div class="card row"><span class="grow">${esc(x.text)}</span><button class="btn sm ghost" data-di="${i}">احذف</button></div>`).join('')}
@@ -497,7 +536,7 @@ async function vSettings() {
     <div class="card row"><span class="grow">نبّهني لما يبقى في القائمة</span><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}" style="width:80px"></div>
     <h2 class="mut">الذكاء الاصطناعي</h2>
     <div class="card"><span class="l">نموذج كتابة المشاهد</span><div class="seg"><button data-pv="haiku" class="${prov === 'haiku' ? 'on' : ''}">Claude Haiku</button><button data-pv="sonnet" class="${prov === 'sonnet' ? 'on' : ''}">Claude Sonnet</button><button data-pv="groq" class="${prov === 'groq' ? 'on' : ''}">مجاني</button></div>
-      <div class="mut small">Haiku رخيص جدًا، Sonnet أذكى، والمجاني Llama من Groq بدون أي تكلفة.</div></div>
+      <div class="mut small">Haiku رخيص جدًا ويكفي، وSonnet أذكى وأغلى، والمجاني بدون أي تكلفة.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <h2 class="mut">المظهر</h2>
@@ -505,6 +544,8 @@ async function vSettings() {
       <span class="l">لون التطبيق</span>
       <div class="swatches">${ACCENTS.map(c => `<button data-ac="${c}" aria-label="${c}" class="${look().accent.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
       <label class="btn ghost sm" style="position:relative">🎨 لون مخصص<input type="color" id="acCustom" value="${look().accent}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+      <span class="l">نوع الخط</span>
+      <div class="pills">${FONTS.map(([f, n]) => `<button data-ff="${f}" class="${(look().family || 'Tajawal') === f ? 'on' : ''}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
       <span class="l">حجم الخط</span>
       <div class="seg">${[[0.9, 'صغير'], [1, 'عادي'], [1.15, 'كبير'], [1.3, 'كبير جدًا']].map(([v, n]) => `<button data-fs="${v}" class="${(look().font || 1) == v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <span class="l">نمط الشكل</span>
@@ -536,6 +577,8 @@ async function vSettings() {
   const mark = (sel, b) => { $$(sel).forEach(x => x.classList.remove('on')); if (b) b.classList.add('on'); };
   $$('[data-ac]').forEach(b => b.onclick = () => { mark('[data-ac]', b); setLook({ accent: b.dataset.ac }); });
   $$('[data-bg]').forEach(b => b.onclick = () => { mark('[data-bg]', b); setLook({ bg: b.dataset.bg }); });
+  FONTS.forEach(([f]) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(f) + ':wght@500&display=swap&text=' + encodeURIComponent(FONTS.find(x => x[0] === f)[1]); document.head.appendChild(l); });
+  $$('[data-ff]').forEach(b => b.onclick = () => { mark('[data-ff]', b); setLook({ family: b.dataset.ff }); });
   $$('[data-fs]').forEach(b => b.onclick = () => { mark('[data-fs]', b); setLook({ font: +b.dataset.fs }); });
   $$('[data-sh]').forEach(b => b.onclick = () => { mark('[data-sh]', b); setLook({ shape: b.dataset.sh }); });
   $('#acCustom').oninput = e => { mark('[data-ac]'); setLook({ accent: e.target.value }); };
@@ -545,7 +588,7 @@ async function vSettings() {
   $$('[data-sec]').forEach(b => b.onclick = async () => {
     const k = b.dataset.sec, v = $('#sec_' + k).value.trim(); if (!v) return toast('الصق المفتاح أول');
     b.disabled = true; b.innerHTML = '<span class="spin"></span>';
-    try { await putSecret(k, v); $('#sec_' + k).value = ''; toast('انحفظ ✓'); secretsStatus(); }
+    try { await putSecret(k, v); $('#sec_' + k).value = ''; toast('انحفظ ✓'); const st = $('#st_' + k); if (st) { st.textContent = '✓ محفوظ'; st.style.color = 'var(--acc2)'; } }
     catch (e) { toast(String(e.message || e).includes('403') ? 'المفتاح (Token) يحتاج صلاحية Secrets: Read and write' : 'ما انحفظ: ' + (e.message || e)); }
     b.disabled = false; b.textContent = 'احفظ';
   });
