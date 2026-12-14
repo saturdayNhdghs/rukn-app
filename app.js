@@ -352,7 +352,7 @@ const BUILT = [
 async function loadCore() {
   const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
     getJSON('data/state.json', {}), getJSON('data/styles.json', [])]);
-  window.SETTINGS = s; q.items = q.items || []; q.ideas = q.ideas || [];
+  window.SETTINGS = s; window.STATE = st; q.items = q.items || []; q.ideas = q.ideas || [];
   const ids = new Set(BUILT.map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
   return { s, q, st, styles: BUILT.concat(own), own };
 }
@@ -401,8 +401,8 @@ async function vHome() {
     todayHtml = `<div class="card"><b>حلقة اليوم</b><div class="mut">تتجهّز تلقائي الساعة ${esc(s.publish_time || '18:00')} ناقص ${num(s.review_hours || 2)} ساعة، وبيجيك إشعار.</div>
       <button class="btn ghost" id="prepNow">جهّز حلقة اليوم الحين</button></div>`;
   }
-  const dirs = (await ghCached(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().slice(0, 6);
-  const recent = await Promise.all(dirs.filter(d => d !== tid).slice(0, 5).map(getMeta));
+  const dirs2 = (await ghCached(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().filter(d => d !== tid).slice(0, 12);
+  const recent = (await Promise.all(dirs2.map(getMeta))).filter(m => !m.deleted).slice(0, 8);
   document.title = appName();
   page(`<div class="hero"><div class="grow"><div class="hi">${greet()} 👋</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${ART}</div>
     ${todayHtml}
@@ -411,9 +411,41 @@ async function vHome() {
       <div class="stat"><b>${num(q.ideas.length)}</b><span class="mut small">أفكار</span></div>
       <div class="stat"><b>${esc(s.publish_time || '18:00')}</b><span class="mut small">وقت النشر</span></div></div>
     <h2>آخر الحلقات</h2>
-    ${recent.map(m => `<a class="card row" href="#editor=${m.id}" style="color:var(--tx)"><div class="grow"><div>${esc(m.title || 'حلقة ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</div><div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}</div></div>${chip(m.status)}</a>`).join('') || `<div class="empty">${ART}<b>ما فيه حلقات للحين</b><br>ابدأ بإضافة أول مقطع</div>`}
+    <div class="eplist">${recent.map(m => `<div class="ep" data-ep="${esc(m.id)}"><a class="epth" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${esc(m.id)}" aria-label="افتح"><i></i></a>
+      <a class="epbody" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${esc(m.id)}"><b>${esc(m.title || m.topic || 'حلقة ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</b>
+        <span class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : 'مقطع'))} · ${esc((m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}${m.video_duration ? ' · ' + fmtT(m.video_duration) : ''}</span>${chip(m.status)}</a>
+      <button class="epmore" data-more="${esc(m.id)}" aria-label="خيارات">⋯</button></div>`).join('') || '<div class="mut">ما فيه حلقات للحين</div>'}</div>
     <a class="btn pri" href="#add">+ أضف مقطع</a>`, 'home');
   const p = $('#prepNow'); if (p) p.onclick = () => dispatch('prepare', today(), '', 'تجهيز حلقة اليوم');
+  const byId = Object.fromEntries(recent.map(m => [m.id, m]));
+  for (const el of $$('.ep')) { const m = byId[el.dataset.ep];
+    if (m && (m.rendered_at || ['rendered', 'published'].includes(m.status))) media(m.id, 'thumb.jpg').then(u => { if (u) el.querySelector('.epth i').style.backgroundImage = `url(${u})`; }); }
+  $$('[data-more]').forEach(b => b.onclick = () => epMenu(byId[b.dataset.more]));
+}
+
+function epMenu(m) {
+  const stuck = ['rendering', 'writing', 'transcribing', 'publishing'].includes(m.status) && !(busy && busy.id === m.id);
+  const w = document.createElement('div'); w.className = 'sheet-bg';
+  w.innerHTML = `<div class="sheet"><div class="sheet-msg">${esc(m.title || m.topic || 'الحلقة')}</div>
+    <a class="btn" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${esc(m.id)}" data-k="0">افتح</a>
+    ${m.status === 'failed' || stuck ? `<button class="btn pri" data-k="retry">↻ ${stuck ? 'علقت؟ ' : ''}حاول مرة ثانية</button>` : ''}
+    ${m.youtube_id ? `<a class="btn" href="https://youtube.com/shorts/${esc(m.youtube_id)}" target="_blank" data-k="0">افتحها في يوتيوب</a>` : ''}
+    <button class="btn danger" data-k="del">احذف من القائمة</button><button class="btn ghost" data-k="0">إلغاء</button></div>`;
+  const close = () => { w.classList.add('out'); setTimeout(() => w.remove(), 180); };
+  w.onclick = async e => {
+    const k = (e.target.closest('[data-k]') || {}).dataset?.k; if (k === undefined && e.target !== w) return; close();
+    if (k === 'del') {
+      if (!await ask('تحذف الحلقة من القائمة؟' + (m.status === 'published' ? ' (ما تنحذف من يوتيوب)' : ''), 'احذف', true)) return;
+      await updJSON(metaPath(m.id), x => ({ ...x, deleted: true }));
+      await updJSON('data/queue.json', x => { x.items = (x.items || []).filter(y => y !== m.id); return x; }, { items: [], ideas: [] });
+      toast('انحذفت', 'ok'); route(true);
+    } else if (k === 'retry') {
+      const act = m.failed_action || (m.generated && !m.story ? 'topic' : m.status === 'publishing' ? 'publish' : m.status === 'transcribing' ? 'process' : 'render');
+      try { await dispatch(act, m.id, '', act === 'publish' ? 'رفع الحلقة على يوتيوب' : act === 'topic' ? 'كتابة القصة ورسمها' : act === 'process' ? 'تفريغ المقطع' : 'رسم الحلقة', act === 'render' ? estMin(m.style, m.q3d, [], window.STATE || {}, m.video_duration || 60) : 0); toast('بدأ من جديد', 'ok'); route(true); }
+      catch (er) { toast(er.message, 'err'); }
+    }
+  };
+  document.body.appendChild(w);
 }
 
 async function vReview(id) {
@@ -566,7 +598,7 @@ async function vPublish(id) {
 
 async function vQueue() {
   const core = await loadCore(); const { s, q } = core;
-  const metas = await Promise.all(q.items.map(getMeta));
+  const metas = (await Promise.all(q.items.map(getMeta))).filter(m => !m.deleted);
   page(`<div class="row"><h1 class="grow">قائمة المقاطع</h1><a class="btn pri sm" href="#add">+ أضف</a></div>
     ${q.items.length <= (s.alert_threshold || 2) ? `<div class="banner">باقي ${num(q.items.length)} مقاطع. بنذكّرك لما توصل ${num(s.alert_threshold || 2)}.</div>` : ''}
     <div class="seg"><button data-o="seq" class="${s.order !== 'random' ? 'on' : ''}">بالترتيب</button><button data-o="random" class="${s.order === 'random' ? 'on' : ''}">عشوائي</button></div>

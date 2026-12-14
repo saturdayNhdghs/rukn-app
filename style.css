@@ -132,3 +132,11 @@ nav.tabs a.on .ic{background:var(--chipbg)}
 
 .tag3{position:absolute;top:8px;inset-inline-start:8px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;letter-spacing:.5px}
 .pal{display:flex;gap:4px}.pal i{flex:1;height:22px;border-radius:6px;border:1px solid var(--line)}
+
+.eplist{display:flex;flex-direction:column;gap:10px}
+.ep{display:flex;align-items:center;gap:12px;background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:10px}
+.epth{flex:none;width:54px;height:96px;border-radius:12px;overflow:hidden;background:var(--s2)}
+.epth i{display:block;width:100%;height:100%;background:center/cover no-repeat}
+.epbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;color:var(--tx);align-items:flex-start}
+.epbody b{font-size:15px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.epmore{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);font-size:20px;line-height:1}
