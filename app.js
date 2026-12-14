@@ -6,6 +6,32 @@ let cfg = JSON.parse(localStorage.getItem('rukn_cfg') || '{}');
 const sha = {};          // path -> sha (for updates)
 const blobs = {};        // media cache
 let busy = JSON.parse(localStorage.getItem('rukn_busy') || 'null');
+const ACCENTS = ['#F2B544', '#E8A33D', '#F07C3E', '#E5534B', '#D6457A', '#B05CF0', '#7C6CF2', '#4F7DF0', '#2FA4E7', '#1FB5A8', '#4FC1A6', '#6CBF5A', '#A5C243', '#8E8E8E'];
+const BGS = ['#0F1B1E', '#0D1424', '#16111F', '#1C140E', '#121212', '#F6F3EC', '#FFFFFF', '#EEF4FB', '#EEF7EE', '#FBEFF2'];
+const SHAPES = [['classic', 'كلاسيكي'], ['soft', 'ناعم'], ['modern', 'عصري']];
+function hx(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
+function toHex(c) { return '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join(''); }
+function mixc(a, b, k) { const x = hx(a), y = hx(b); return toHex(x.map((v, i) => v + (y[i] - v) * k)); }
+function lum(h) { const [r, g, b] = hx(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; }
+const onColor = h => lum(h) > .45 ? '#121414' : '#FFFFFF';
+function look() { return Object.assign({ accent: '#F2B544', bg: '#0F1B1E', shape: 'classic' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
+function applyLook(L) {
+  L = L || look(); const dark = lum(L.bg) < .2, acc = L.accent, ok = '#4FC1A6', warn = '#F0A030';
+  const W = dark ? '#FFFFFF' : '#000000';
+  const v = dark ? { s1: mixc(L.bg, W, .06), s2: mixc(L.bg, W, .11), s3: mixc(L.bg, W, .03), line: mixc(L.bg, W, .13), line2: mixc(L.bg, W, .2),
+      tx: '#EEF3F1', tx2: '#CFE0DC', mut: mixc('#EEF3F1', L.bg, .35), chipbg: mixc(L.bg, acc, .22), chiptx: acc,
+      warnbg: mixc(L.bg, warn, .16), warntx: '#F7D9A0', okbg: mixc(L.bg, ok, .2), oktx: '#B9E5D8', badbg: mixc(L.bg, '#E5534B', .22) }
+    : { s1: mixc(L.bg, '#FFFFFF', .75), s2: mixc(L.bg, W, .06), s3: mixc(L.bg, '#FFFFFF', .6), line: mixc(L.bg, W, .1), line2: mixc(L.bg, W, .18),
+      tx: '#1D2422', tx2: '#33403C', mut: '#5E6A66', chipbg: mixc(L.bg, acc, .2), chiptx: mixc(acc, '#000000', .45),
+      warnbg: mixc(L.bg, warn, .18), warntx: '#6B4208', okbg: mixc(L.bg, ok, .22), oktx: '#1E5E4F', badbg: mixc(L.bg, '#E5534B', .18) };
+  Object.assign(v, { bg: L.bg, acc, onacc: onColor(acc), acc2: ok, onacc2: onColor(ok), warn: dark ? '#F0A88E' : '#B3412B' });
+  const r = document.documentElement.style; Object.entries(v).forEach(([n, x]) => r.setProperty('--' + n, x));
+  document.body && (document.body.className = 'st-' + L.shape);
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = L.bg;
+}
+function setLook(p) { const L = Object.assign(look(), p); localStorage.setItem('rukn_look', JSON.stringify(L)); applyLook(L); }
+applyLook(); document.addEventListener('DOMContentLoaded', () => applyLook());
+const appName = () => localStorage.getItem('rukn_name') || (window.SETTINGS || {}).brand || 'ركن هادئ';
 
 // ------------------------------------------------------------------ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -14,6 +40,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = n => Number(n || 0).toLocaleString('ar-SA');
 const fmtT = s => { s = Math.max(0, s || 0); return `${num(Math.floor(s / 60))}:${String(Math.floor(s % 60)).padStart(2, '0').replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d])}`; };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: (window.SETTINGS || {}).timezone || 'Asia/Riyadh' });
+const NATIVE = () => window.RuknNative && window.RuknNative.postMessage;
+async function saveVideo(url, title) {
+  const name = ((title || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) || 'video') + '.mp4';
+  if (NATIVE()) { toast('يحفظ في المعرض…'); const b = await (await fetch(url)).blob();
+    window.RuknNative.postMessage(JSON.stringify({ type: 'save', name, data: await bufB64(b) })); return; }
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+}
+function copyText(t) {
+  if (NATIVE()) { window.RuknNative.postMessage(JSON.stringify({ type: 'copy', text: t })); return; }
+  navigator.clipboard.writeText(t).then(() => toast('انتسخ'), () => toast('ما قدرت أنسخ'));
+}
 function toast(msg, ms = 2800) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
 const ICON = {
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
@@ -101,6 +138,26 @@ async function pollBusy() {
   showBusy(); pollT = setTimeout(pollBusy, 15000);
 }
 
+async function putSecret(name, value) {
+  const k = await gh(`${repo()}/actions/secrets/public-key`); if (!k) throw new Error('403');
+  const pk = Uint8Array.from(atob(k.key), c => c.charCodeAt(0));
+  const sealed = window.sealBox(new TextEncoder().encode(value), pk);
+  let s = ''; sealed.forEach(c => s += String.fromCharCode(c));
+  await gh(`${repo()}/actions/secrets/${name}`, { method: 'PUT', body: JSON.stringify({ encrypted_value: btoa(s), key_id: k.key_id }) });
+  if (name === 'NTFY_TOPIC') { cfg.ntfy = value; localStorage.setItem('rukn_cfg', JSON.stringify(cfg)); }
+}
+async function secretsStatus() {
+  try { const j = await gh(`${repo()}/actions/secrets?per_page=50`); const have = new Set(((j && j.secrets) || []).map(x => x.name));
+    $$('[id^=st_]').forEach(el => { const on = have.has(el.id.slice(3)); el.textContent = on ? '✓ محفوظ' : '— غير موجود'; el.style.color = on ? 'var(--acc2)' : 'var(--mut)'; });
+  } catch (e) { $$('[id^=st_]').forEach(el => { el.textContent = '(يحتاج صلاحية Secrets)'; el.style.color = 'var(--warn)'; }); }
+  try {   // tell the engine where the app lives (for notification links)
+    const url = location.origin + location.pathname;
+    const v = await gh(`${repo()}/actions/variables/APP_URL`);
+    if (!v) await gh(`${repo()}/actions/variables`, { method: 'POST', body: JSON.stringify({ name: 'APP_URL', value: url }) });
+    else if (v.value !== url) await gh(`${repo()}/actions/variables/APP_URL`, { method: 'PATCH', body: JSON.stringify({ name: 'APP_URL', value: url }) });
+  } catch (e) { }
+}
+
 // ------------------------------------------------------------------ data
 async function loadCore() {
   const [s, q, st, styles] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
@@ -150,7 +207,8 @@ async function vHome() {
   }
   const dirs = (await gh(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().slice(0, 6);
   const recent = await Promise.all(dirs.filter(d => d !== tid).slice(0, 5).map(getMeta));
-  page(`<div class="row"><div class="grow"><div class="mut">أهلًا</div><h1>${esc(s.brand || 'ركن هادئ')}</h1></div></div>
+  document.title = appName();
+  page(`<div class="row"><div class="grow"><div class="mut">أهلًا</div><h1>${esc(appName())}</h1></div></div>
     ${todayHtml}
     ${left <= (s.alert_threshold || 2) ? `<a class="banner" href="#add">${ICON.warn}<span class="grow">القائمة قربت تخلص: باقي ${num(left)} مقاطع</span><b>أضف</b></a>` : ''}
     <div class="grid3"><div class="stat"><b>${num(left)}</b><span class="mut small">في القائمة</span></div>
@@ -200,7 +258,8 @@ async function vEditor(id) {
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
       <div class="btns">${m.status === 'needs_review' ? `<a class="btn" href="#review=${id}">راجع النص</a>` : ''}<button class="btn pri" id="draw">ارسمها الحين</button></div>` : '') +
-    (video ? `<video src="${video}" controls playsinline poster=""></video>` : (m.status === 'rendering' ? '<div class="empty"><span class="spin"></span> يترسم…</div>' : '')) +
+    (video ? `<video src="${video}" controls playsinline poster=""></video>
+      <div class="btns"><button class="btn" id="dlTop">⬇ نزّل الفيديو</button><a class="btn pri" href="#publish=${id}">ارفع على يوتيوب</a></div>` : (m.status === 'rendering' ? '<div class="empty"><span class="spin"></span> يترسم…</div>' : '')) +
     (scenes.length ? `<div class="scenes">${scenes.map((sc, i) => { const t0 = i === 0 ? 0 : ((tr.segments[sc.from] || {}).start || 0);
       return `<button data-sc="${i}" class="${i === 0 ? 'on' : ''}"><b>${num(i + 1)}</b><span class="mut small">${esc(BG_AR[sc.bg] || sc.bg)}${sc.dream ? ' · حلم' : ''}</span><span class="mut small">${fmtT(t0)}</span></button>`; }).join('')}</div>
     <div class="card"><b id="scT">المشهد ١</b><label class="l" for="req">اطلب تعديل بالكلام</label>
@@ -214,6 +273,7 @@ async function vEditor(id) {
     <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
+  const dt = $('#dlTop'); if (dt) dt.onclick = () => saveVideo(video, m.title);
   $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
   const ask = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
@@ -227,7 +287,7 @@ async function vEditor(id) {
 
 async function vRecord(id, kind) {
   page(topBar(kind === 'intro' ? 'سجّل مقدمة' : 'سجّل ختام', `#editor=${id}`) +
-    `<div class="card mut" style="font-size:14px;color:#CFE0DC"><span class="small mut">اقتراح تقوله:</span><br>${kind === 'intro' ? 'حيّاكم في ركن هادئ، قصة اليوم…' : 'وش رأيكم في القصة؟ اكتبوا لي في التعليقات'}</div>
+    `<div class="card mut" style="font-size:14px;color:var(--tx2)"><span class="small mut">اقتراح تقوله:</span><br>${kind === 'intro' ? 'حيّاكم في ركن هادئ، قصة اليوم…' : 'وش رأيكم في القصة؟ اكتبوا لي في التعليقات'}</div>
     <div style="text-align:center;padding:20px 0"><div id="tm" style="font-size:34px;font-weight:700">٠:٠٠</div></div>
     <button class="rec" id="rec" aria-label="ابدأ التسجيل">${ICON.mic}</button>
     <div class="mut" id="hint" style="text-align:center">اضغط وابدأ التسجيل</div>
@@ -284,11 +344,11 @@ async function vPublish(id) {
     const n = $('#now'); if (n) n.onclick = async () => { await save({ approved: true }); await dispatch('publish', id, '', 'رفع الحلقة على يوتيوب'); location.hash = '#home'; };
     const sc = $('#sched'); if (sc) sc.onclick = async () => { await save({ approved: true }); toast('تمام، بتنتشر بموعدها'); location.hash = '#home'; };
     const dl = $('#dl'); if (dl) dl.onclick = async () => { await save(); const u = await media(id, 'video.mp4'); if (!u) return toast('الفيديو مو موجود');
-      const a = document.createElement('a'); a.href = u; a.download = (($('#ti').value || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) || 'video') + '.mp4'; a.click(); };
+      saveVideo(u, $('#ti').value); };
   }
   bindF();
-  $('#cpT').onclick = () => navigator.clipboard.writeText($('#ti').value + ' #shorts').then(() => toast('انتسخ'));
-  $('#cpD').onclick = () => navigator.clipboard.writeText(fullDesc()).then(() => toast('انتسخ'));
+  $('#cpT').onclick = () => copyText($('#ti').value + ' #shorts');
+  $('#cpD').onclick = () => copyText(fullDesc());
   $('#mark').onclick = async () => { await save({ status: 'published', published_at: new Date().toISOString(), manual: true });
     await updJSON('data/queue.json', q => { q.items = (q.items || []).filter(x => x !== id); return q; }); toast('تم'); location.hash = '#home'; };
 }
@@ -330,7 +390,9 @@ async function vAdd(prefill = '') {
     try { const j = await (await fetch('https://noembed.com/embed?url=' + encodeURIComponent(u))).json();
       if (j.title) { meta = j; $('#info').textContent = `${j.title} · ${j.author_name || ''}`; if (!$('#src').value) $('#src').value = j.author_name || ''; if (!$('#ti').value) $('#ti').value = j.title.slice(0, 80); } } catch (e) { } };
   $('#url').onchange = look; if (prefill) look();
-  $('#paste').onclick = async () => { try { $('#url').value = await navigator.clipboard.readText(); look(); } catch (e) { toast('الصق يدوي'); } };
+  window.ruknPaste = t => { $('#url').value = t || ''; look(); };
+  $('#paste').onclick = async () => { if (NATIVE()) { window.RuknNative.postMessage(JSON.stringify({ type: 'paste' })); return; }
+    try { $('#url').value = await navigator.clipboard.readText(); look(); } catch (e) { toast('الصق يدوي'); } };
   $('#file').onchange = e => { file = e.target.files[0]; if (file) { $('#fname').style.display = ''; $('#fname').textContent = `✓ ${file.name} · ${(file.size / 1048576).toFixed(1)} ميقا`; } };
   $$('[data-st]').forEach(b => b.onclick = () => { $$('[data-st]').forEach(x => x.classList.remove('on')); b.classList.add('on'); st = b.dataset.st; });
   $('#go').onclick = async () => {
@@ -394,6 +456,23 @@ async function vSettings() {
       <div class="mut small">Haiku رخيص جدًا، Sonnet أذكى، والمجاني Llama من Groq بدون أي تكلفة.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <h2 class="mut">المظهر</h2>
+    <div class="card"><label class="l" for="an">اسم التطبيق</label><input type="text" id="an" value="${esc(appName())}">
+      <span class="l">لون التطبيق</span>
+      <div class="swatches">${ACCENTS.map(c => `<button data-ac="${c}" aria-label="${c}" class="${look().accent.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
+      <label class="btn ghost sm" style="position:relative">🎨 لون مخصص<input type="color" id="acCustom" value="${look().accent}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+      <span class="l">نمط الشكل</span>
+      <div class="shapes">${SHAPES.map(([k, n]) => `<button data-sh="${k}" class="${look().shape === k ? 'on' : ''}"><i style="${k === 'classic' ? 'background:var(--acc)' : ''}"></i><i style="${k === 'soft' ? 'border-radius:999px' : ''}${k === 'modern' ? 'box-shadow:0 3px 8px rgba(0,0,0,.25)' : ''}"></i><i></i><span class="small">${n}</span></button>`).join('')}</div>
+      <span class="l">لون الخلفية</span>
+      <div class="swatches">${BGS.map(c => `<button data-bg="${c}" aria-label="${c}" class="${look().bg.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c};border-color:${look().bg.toLowerCase() === c.toLowerCase() ? '' : 'var(--line2)'}"></button>`).join('')}</div>
+      <label class="btn ghost sm" style="position:relative">🎨 خلفية مخصصة<input type="color" id="bgCustom" value="${look().bg}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+      <button class="btn ghost sm" id="lookReset">رجّع الشكل الافتراضي</button></div>
+    <h2 class="mut">الربط بالخدمات</h2>
+    <div class="card"><div class="mut small">المفاتيح تنحفظ مشفّرة في أسرار GitHub مباشرة، وما تنحفظ في الجوال.</div>
+      ${[['ANTHROPIC_API_KEY', 'مفتاح Claude', 'sk-ant-…'], ['GROQ_API_KEY', 'مفتاح Groq', 'gsk_…'], ['NTFY_TOPIC', 'قناة الإشعارات ntfy', 'rukn-…'],
+        ['YT_CLIENT_ID', 'يوتيوب: Client ID', '….apps.googleusercontent.com'], ['YT_CLIENT_SECRET', 'يوتيوب: Client secret', 'GOCSPX-…'], ['YT_REFRESH_TOKEN', 'يوتيوب: Refresh token', '1//…']]
+        .map(([k, t, ph]) => `<div><label class="l" for="sec_${k}">${t} <span id="st_${k}" class="small"></span></label><div class="row"><input type="text" id="sec_${k}" dir="ltr" placeholder="${ph}" autocomplete="off" class="grow"><button class="btn sm" data-sec="${k}">احفظ</button></div></div>`).join('')}
+    </div>
     <h2 class="mut">القناة</h2>
     <div class="card"><label class="l" for="br">اسم القناة</label><input type="text" id="br" value="${esc(s.brand || 'ركن هادئ')}">
       <label class="l" for="tg">وسوم ثابتة لكل حلقة</label><input type="text" id="tg" value="${esc((s.default_tags || []).join('، '))}"></div>
@@ -408,6 +487,22 @@ async function vSettings() {
   $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr; });
   $$('[data-pv]').forEach(b => b.onclick = () => { $$('[data-pv]').forEach(x => x.classList.remove('on')); b.classList.add('on'); pv = b.dataset.pv; });
   bindSw('rt', () => { }); bindSw('sub', () => { });
+  const mark = (sel, b) => { $$(sel).forEach(x => x.classList.remove('on')); if (b) b.classList.add('on'); };
+  $$('[data-ac]').forEach(b => b.onclick = () => { mark('[data-ac]', b); setLook({ accent: b.dataset.ac }); });
+  $$('[data-bg]').forEach(b => b.onclick = () => { mark('[data-bg]', b); setLook({ bg: b.dataset.bg }); });
+  $$('[data-sh]').forEach(b => b.onclick = () => { mark('[data-sh]', b); setLook({ shape: b.dataset.sh }); });
+  $('#acCustom').oninput = e => { mark('[data-ac]'); setLook({ accent: e.target.value }); };
+  $('#bgCustom').oninput = e => { mark('[data-bg]'); setLook({ bg: e.target.value }); };
+  $('#lookReset').onclick = () => { localStorage.removeItem('rukn_look'); applyLook(); route(); };
+  secretsStatus();
+  $$('[data-sec]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.sec, v = $('#sec_' + k).value.trim(); if (!v) return toast('الصق المفتاح أول');
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { await putSecret(k, v); $('#sec_' + k).value = ''; toast('انحفظ ✓'); secretsStatus(); }
+    catch (e) { toast(String(e.message || e).includes('403') ? 'المفتاح (Token) يحتاج صلاحية Secrets: Read and write' : 'ما انحفظ: ' + (e.message || e)); }
+    b.disabled = false; b.textContent = 'احفظ';
+  });
+  $('#an').onchange = () => { const v = $('#an').value.trim(); if (v) localStorage.setItem('rukn_name', v); else localStorage.removeItem('rukn_name'); document.title = appName(); toast('تغيّر اسم التطبيق'); };
   $('#sv').onclick = async () => {
     await updJSON('data/settings.json', x => Object.assign(x, { publish_time: $('#pt').value || '18:00', review_hours: Math.max(1, +$('#rh').value || 2), if_no_review: nr,
       review_text: $('#rt').classList.contains('on'), alert_threshold: +$('#al').value || 0, llm_provider: pv === 'groq' ? 'groq' : 'claude',
