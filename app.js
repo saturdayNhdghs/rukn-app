@@ -106,9 +106,11 @@ async function mountPlayers() {
     el.onclick = async () => {
       if (el.querySelector('video')) return;
       el.querySelector('.plabel').textContent = 'يحمّل…'; el.classList.add('loading');
-      const u = await media(id, 'video.mp4');
+      const u = await mediaStream(id, 'video.mp4');
       if (!u) { el.querySelector('.plabel').textContent = 'الفيديو مو موجود'; el.classList.remove('loading'); return; }
-      el.innerHTML = `<video src="${u}" controls playsinline autoplay></video>`;
+      const poster = el.querySelector('.poster').style.backgroundImage.replace(/^url\(["']?|["']?\)$/g, '');
+      el.innerHTML = `<video src="${u}" controls playsinline autoplay preload="auto" ${poster ? `poster="${poster}"` : ''}></video>`;
+      const v = el.querySelector('video'); v.onerror = async () => { const b = await media(id, 'video.mp4'); if (b && v.src !== b) { v.src = b; v.play().catch(() => 0); } };
     };
   }
 }
@@ -208,6 +210,14 @@ async function media(eid, name) {
   const r = await fetch(`${API}${repo()}/contents/${k}?ref=media&t=${Date.now()}`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
   if (!r.ok) return null;
   return (blobs[k] = URL.createObjectURL(await r.blob()));
+}
+// stream big files (video/audio): GitHub gives a direct download link, so playback starts at once instead of downloading it all first
+async function mediaStream(eid, name) {
+  try {
+    const r = await fetch(`${API}${repo()}/contents/${eid}/${name}?ref=media&t=${Date.now()}`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json' } });
+    if (r.ok) { const j = await r.json(); if (j && j.download_url) return j.download_url; }
+  } catch (e) { }
+  return media(eid, name);
 }
 const THREE_D = new Set(['badia3d', 'city3d', 'city3d_night']);
 const QUAL = [['fast', 'سريع'], ['high', 'عالي'], ['max', 'أقصى']];
@@ -459,7 +469,7 @@ async function vReview(id) {
       <textarea class="grow" rows="2" data-i="${i}">${esc(sg.text)}</textarea></div>`).join('')}`, null,
     `<div class="btns"><button class="btn pri" id="ok">اعتمد النص</button></div>`);
   const ensureAu = async () => { const au = $('#au'); if (au.src) return au; $('#loadAu').innerHTML = '<span class="spin"></span> يحمّل الصوت…';
-    const u = await media(id, (await audioName(id)) || 'audio.mp3'); if (!u) { $('#loadAu').textContent = 'الصوت مو موجود'; return null; }
+    const u = await mediaStream(id, (await audioName(id)) || 'audio.mp3'); if (!u) { $('#loadAu').textContent = 'الصوت مو موجود'; return null; }
     au.src = u; au.style.display = ''; $('#loadAu').remove(); return au; };
   $('#loadAu').onclick = async () => { const au = await ensureAu(); if (au) au.play(); };
   $$('[data-play]').forEach(e => e.onclick = async () => { const a = await ensureAu(); if (a) { a.currentTime = +e.dataset.play; a.play(); } });
