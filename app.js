@@ -376,7 +376,7 @@ async function audioName(id) {
 
 async function vEditor(id) {
   const [m, plan, core] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/plan.json`), loadCore()]);
-  const video = ['rendered', 'published', 'failed', 'publishing'].includes(m.status) && m.rendered_at;
+  const video = ['rendered', 'published', 'failed', 'publishing'].includes(m.status) || !!m.rendered_at;
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
@@ -580,7 +580,7 @@ async function vSettings() {
     <div class="card row"><span class="grow">نبّهني لما يبقى في القائمة</span><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}" style="width:80px"></div>
     <h2 class="mut">الذكاء الاصطناعي</h2>
     <div class="card"><span class="l">نموذج كتابة المشاهد</span><div class="seg"><button data-pv="haiku" class="${prov === 'haiku' ? 'on' : ''}">Claude Haiku</button><button data-pv="sonnet" class="${prov === 'sonnet' ? 'on' : ''}">Claude Sonnet</button><button data-pv="groq" class="${prov === 'groq' ? 'on' : ''}">مجاني</button></div>
-      <div class="mut small">Haiku رخيص جدًا ويكفي، وSonnet أذكى وأغلى، والمجاني بدون أي تكلفة.</div></div>
+      <div class="mut small">هايكو رخيص ويكفي. سونيت أذكى بس أغلى. المجاني ببلاش.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <h2 class="mut">المظهر</h2>
@@ -599,7 +599,7 @@ async function vSettings() {
       <label class="btn ghost sm" style="position:relative">🎨 خلفية مخصصة<input type="color" id="bgCustom" value="${look().bg}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
       <button class="btn ghost sm" id="lookReset">رجّع الشكل الافتراضي</button></div>
     <h2 class="mut">أيقونة واسم التطبيق في الجوال</h2>
-    <div class="card"><div class="mut small">تتغير في نسخة التطبيق الجاية: نغيّرها هنا، وGitHub يبني نسخة جديدة خلال ١٠ دقايق، وتثبّتها فوق القديمة.</div>
+    <div class="card"><div class="mut small">تتغير في نسخة التطبيق الجاية: نغيّرها هنا، و GitHub يبني نسخة جديدة خلال ١٠ دقايق، وتثبّتها فوق القديمة.</div>
       <label class="l" for="apn">اسم الأيقونة</label><input type="text" id="apn" maxlength="30" value="${esc(appName())}">
       <label class="drop" for="api">${ICON.up}<span>اختر صورة الأيقونة</span><span class="mut small">مربعة، PNG أو JPG</span></label><input type="file" id="api" accept="image/*" hidden>
       <img id="apiPrev" alt="" style="display:none;width:96px;height:96px;border-radius:24px;margin:0 auto;object-fit:cover">
@@ -712,5 +712,9 @@ window.addEventListener('hashchange', route);
 // shared from YouTube app (share target)
 (() => { const p = new URLSearchParams(location.search); const u = p.get('url') || (p.get('text') || '').match(/https?:\/\/\S+/)?.[0];
   if (u) { history.replaceState(null, '', location.pathname + '#add=' + encodeURIComponent(u)); } })();
-if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => { });
+if (navigator.serviceWorker) {
+  const had = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => { });
+}
 route(); if (busy) pollBusy();

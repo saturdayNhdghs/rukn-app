@@ -1,17 +1,24 @@
-// Offline shell for the app. Data always comes fresh from GitHub.
-const CACHE = 'rukn-v6';
+// Always try the newest app first (so updates show at once); fall back to the saved copy when offline or slow.
+const CACHE = 'rukn-v7';
 const SHELL = ['./', 'index.html', 'app.js', 'sealbox.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => r.ok && c.put(u, r)).catch(() => 0)))));
+  self.skipWaiting();
+});
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin || e.request.method !== 'GET') return;
-  // open instantly from cache, update in the background for next time
-  e.respondWith(caches.open(CACHE).then(cache => cache.match(e.request, { ignoreSearch: true }).then(hit => {
-    const net = fetch(e.request).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; }).catch(() => hit || cache.match('index.html'));
-    return hit || net;
-  })));
+  e.respondWith(caches.open(CACHE).then(async cache => {
+    const net = fetch(e.request, { cache: 'no-store' }).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; });
+    const slow = new Promise(res => setTimeout(res, 2500));
+    try {
+      const r = await Promise.race([net, slow]);
+      if (r) return r;
+    } catch (_) {}
+    const hit = await cache.match(e.request, { ignoreSearch: true });
+    return hit || net.catch(() => cache.match('index.html'));
+  }));
 });
