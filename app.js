@@ -341,6 +341,12 @@ const QUAL = [['fast', 'سريع'], ['high', 'عالي'], ['max', 'أقصى']];
 const PACES = [['slow', 'بطيء'], ['normal', 'عادي'], ['fast', 'سريع']];
 const LENS = [[30, '٣٠ ث'], [45, '٤٥ ث'], [60, 'دقيقة'], [90, 'دقيقة ونص']];
 function is3d(sid, styles) { return THREE_D.has(sid) || ((styles || []).find(x => x.id === sid) || {}).engine === '3d'; }
+// the drawn episode the engine will use for today (approved ones first, then list order); no drawing needed
+async function drawnPick(q, st) {
+  const used = (st.days || {})[today()];
+  const ms = (await Promise.all((q.items || []).map(i => getMeta(i).catch(() => ({}))))).filter(m => m.status === 'rendered' && !m.deleted && m.id !== used);
+  return ms.find(m => m.approved) || ms[0] || null;
+}
 // «أوافق»: from the list, the episode page, or the button under a notification
 async function approveEp(id, btn) {
   if (VIEWER()) return toast('حسابك للمشاهدة بس', 'err');
@@ -350,9 +356,14 @@ async function approveEp(id, btn) {
     const s = await getJSON('data/settings.json', {}, true), st = await getJSON('data/state.json', {}, true);
     const tz = s.timezone || 'Asia/Riyadh', [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
     const [ph, pm] = String(s.publish_time || '18:00').split(':').map(Number), late = hh * 60 + mm >= ph * 60 + pm;
-    const isToday = (st.days || {})[today()] === id, m = await getMeta(id).catch(() => ({}));
-    if (m.status === 'rendered' && isToday && late) { await dispatch('publish', id, '', 'رفع الحلقة على يوتيوب'); toast('تمام. وقت النشر فات، فبدأت أنشرها الحين', 'ok', 5000); }
-    else toast(isToday || !(st.days || {})[today()] ? `تمام، بتنتشر الساعة ${t12(s.publish_time)}` : 'تمام، وافقت عليها. بتنتشر في دورها', 'ok', 5000);
+    const tid = (st.days || {})[today()], isToday = tid === id, m = await getMeta(id).catch(() => ({}));
+    const lateBy = hh * 60 + mm - (ph * 60 + pm);
+    if (m.status === 'rendered' && late && isToday) { await dispatch('publish', id, '', 'رفع الحلقة على يوتيوب'); toast('تمام. وقت النشر فات، فبدأت أنشرها الحين', 'ok', 5000); }
+    else if (m.status === 'rendered' && late && !tid && lateBy < 360) {   // today's slot was missed: use this one for today, now
+      await dispatch('prepare', today(), 'now', 'نشر حلقة اليوم', 4); toast('تمام. وقت نشر اليوم فات، فبدأت أنشرها الحين', 'ok', 5000);
+    }
+    else if (!late && (isToday || !tid)) toast(`تمام، بتنتشر اليوم الساعة ${t12(s.publish_time)}`, 'ok', 5000);
+    else toast(`تمام، وافقت عليها. بتنتشر في دورها الساعة ${t12(s.publish_time)}`, 'ok', 5000);
     clearCache(); route(true);
   } catch (e) { toast(e.message, 'err'); if (btn) { btn.disabled = false; btn.textContent = '✓ أوافق'; } }
 }
@@ -371,6 +382,14 @@ async function soonCheck(hhmm, core) {
     return;
   }
   if (tid && tm.status && tm.status !== 'failed') return;   // already being prepared
+  const dp = !tid && await drawnPick(await getJSON('data/queue.json', { items: [] }, true), st);
+  if (dp) {
+    if (left > 15) { toast(`بتنتشر «${dp.title || 'الحلقة'}» الساعة ${t12(hhmm)}، وهي مرسومة وجاهزة`, 'ok', 6000); return; }
+    if (!await ask(`${left > 0 ? `وقت النشر بعد ${fmtMin(left)}.` : 'وقت النشر فات.'} عندك «${dp.title || 'حلقة'}» مرسومة وجاهزة. أنشرها الحين؟`, 'انشرها الحين')) return;
+    if (!dp.approved) await updJSON(metaPath(dp.id), x => ({ ...x, approved: true }));
+    try { await dispatch('prepare', today(), 'now', 'نشر «' + (dp.title || 'حلقة اليوم') + '»', 4); toast('بدأ النشر، دقايق وتكون على يوتيوب', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    return;
+  }
   const est = estMin(s.default_style || 'auto', s.quality_3d, (core && core.styles) || [], st, +s.story_seconds || 60) + 3;
   if (left > est + (+s.review_hours || 2) * 60) return;   // plenty of time: the scheduler starts it by itself
   const msg = left > 0 ? `وقت النشر بعد ${fmtMin(left)}، وتجهيز الحلقة ياخذ تقريبًا ${fmtMin(est)}.` : 'وقت النشر فات أو قرّب.';
@@ -692,7 +711,10 @@ async function vHome() {
       ${tm.status === 'failed' ? `<span class="mut" style="color:var(--warn)">${esc(tm.error || '')}</span>` : ''}</div></div>
       <div class="btns"><a class="btn pri" href="${go}">راجع الحلقة</a>${tm.status === 'rendered' ? `<a class="btn" href="#publish=${tid}">النشر</a>` : ''}</div></div>`;
   } else {
-    todayHtml = `<div class="card"><b>حلقة اليوم</b><div class="mut">تنتشر الساعة ${t12(s.publish_time)}، وتتجهّز قبلها بـ${num(s.review_hours || 2)} ساعة، وبيجيك إشعار.</div>
+    const dp = await drawnPick(q, st);
+    window.DRAWN = dp;
+    todayHtml = dp ? `<div class="card"><b>حلقة اليوم</b><div class="mut">عندك حلقة مرسومة جاهزة: <b>${esc(dp.title || 'بدون عنوان')}</b>. ${dp.approved || s.if_no_review === 'auto' || s.factory ? 'بتنتشر' : 'تنتظر موافقتك، وبتنتشر'} الساعة ${t12(s.publish_time)} بدون رسم جديد.</div>
+      <button class="btn ghost" id="prepNow">انشرها الحين</button></div>` : `<div class="card"><b>حلقة اليوم</b><div class="mut">تنتشر الساعة ${t12(s.publish_time)}، وتتجهّز قبلها بـ${num(s.review_hours || 2)} ساعة، وبيجيك إشعار.</div>
       <button class="btn ghost" id="prepNow">جهّز حلقة اليوم الحين</button></div>`;
   }
   const dirs2 = (await ghCached(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().filter(d => d !== tid).slice(0, 12);
@@ -710,7 +732,15 @@ async function vHome() {
         <span class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : 'مقطع'))} · ${esc((m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}${m.video_duration ? ' · ' + fmtT(m.video_duration) : ''}</span>${chip(m.status)}</a>
       <button class="epmore" data-more="${esc(m.id)}" aria-label="خيارات">⋯</button></div>`).join('') || '<div class="mut">ما فيه حلقات للحين</div>'}</div>
     <a class="btn pri" href="#add">+ أضف مقطع</a>`, 'home');
-  const p = $('#prepNow'); if (p) p.onclick = () => dispatch('prepare', today(), '', 'تجهيز حلقة اليوم');
+  const p = $('#prepNow'); if (p) p.onclick = async () => {
+    const dp = window.DRAWN;
+    if (dp) {
+      if (!await ask(`تنشر «${dp.title || 'الحلقة'}» على يوتيوب الحين؟ هي مرسومة، فما تاخذ غير دقايق.`, 'انشرها الحين')) return;
+      if (!dp.approved) await updJSON(metaPath(dp.id), x => ({ ...x, approved: true }));
+      return dispatch('prepare', today(), 'now', 'نشر «' + (dp.title || 'حلقة اليوم') + '»', 4).catch(e => toast(e.message, 'err'));
+    }
+    dispatch('prepare', today(), '', 'تجهيز حلقة اليوم').catch(e => toast(e.message, 'err'));
+  };
   $('#procBtn').onclick = procSheet;
   runningJobs().then(j => { const n = j.filter(x => x.act !== 'tick').length; const b = $('#procBtn'); if (b && n) { b.classList.add('live'); b.lastChild.textContent = `العمليات (${num(n)})`; } }).catch(() => 0);
   const byId = Object.fromEntries(recent.map(m => [m.id, m]));
