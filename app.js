@@ -18,8 +18,17 @@ async function lockFor(u, pw, role, token) {
   const ver = b64e(await crypto.subtle.digest('SHA-256', bits.slice(0, 32)));
   const key = await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt']);
   const tok = b64e(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token)));
-  return { u, role, salt: b64e(salt), ver, iv: b64e(iv), tok, at: new Date().toISOString() };
+  const piv = crypto.getRandomValues(new Uint8Array(12)), tk = await tokKey(token);
+  const pwx = b64e(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: piv }, tk, new TextEncoder().encode(pw)));
+  return { u, role, salt: b64e(salt), ver, iv: b64e(iv), tok, pw: pwx, piv: b64e(piv), at: new Date().toISOString() };
 }
+// passwords are kept locked with the GitHub key, so only someone holding the key (the admin) can read them back
+async function tokKey(token) { return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rukn-pw:' + token)), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function readPw(rec) {
+  if (!rec.pw || !cfg.token) return null;
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(rec.piv) }, await tokKey(cfg.token), b64d(rec.pw))); } catch (e) { return null; }
+}
+const DEF_ADMIN = ['Admin', '123456789'];
 async function unlock(rec, pw) {
   const bits = await pwBits(pw, b64d(rec.salt));
   if (b64e(await crypto.subtle.digest('SHA-256', bits.slice(0, 32))) !== rec.ver) return null;
@@ -28,6 +37,11 @@ async function unlock(rec, pw) {
 }
 async function usersFile(fresh) {
   if (!fresh) { const c = sessionStorage.getItem('rukn_users'); if (c) return JSON.parse(c); }
+  if (cfg.token && cfg.owner) {   // signed in: read the real file from GitHub (the website copy lags ~1 min behind)
+    try { const r = await gh(`/repos/${cfg.owner}/${cfg.appRepo || 'rukn-app'}/contents/users.json?ref=main&t=${Date.now()}`);
+      if (!r || !r.content) return null;
+      const j = JSON.parse(b64dec(r.content)); sessionStorage.setItem('rukn_users', JSON.stringify(j)); return j; } catch (e) { return undefined; }
+  }
   try { const r = await fetch('users.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return null;
     const j = await r.json(); sessionStorage.setItem('rukn_users', JSON.stringify(j)); return j; } catch (e) { return undefined; }
 }
@@ -1107,7 +1121,9 @@ async function vSettings() {
 
 async function usersBox() {
   const box = $('#usersBox'); if (!box) return;
-  const j = (await usersFile(true)) || { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: [] };
+  const got = await usersFile(true);
+  if (got === undefined) { box.innerHTML = '<div class="mut">ما قدرت أقرأ قائمة الحسابات. <button class="btn sm" id="uRe">جرّب مرة ثانية</button></div>'; $('#uRe').onclick = usersBox; return; }
+  const j = got || { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: [] };
   const own = ownerOf(j), iOwn = USER && USER.u === own;
   const tag = x => x.u === own ? 'مدير النظام' : x.role === 'admin' ? 'مدير' : 'مشاهدة بس';
   box.innerHTML = `${(j.users || []).map(x => `<button class="proc urow" data-eu="${esc(x.u)}"><div class="grow"><b>${esc(x.u)}</b>${USER && x.u === USER.u ? ' <span class="mut small">(أنت)</span>' : ''}
@@ -1126,11 +1142,15 @@ async function usersBox() {
     if (isOwn && !iOwn) return toast('حساب مدير النظام يعدّله صاحبه بس', 'err');
     sheet(x.u, `${isOwn ? '<div class="mut small" style="text-align:center">مدير النظام: صلاحيته كاملة دايمًا وما ينحذف</div>' : `
         <span class="l">الصلاحية</span><div class="seg"><button data-r="viewer" class="${x.role !== 'admin' ? 'on' : ''}">مشاهدة بس</button><button data-r="admin" class="${x.role === 'admin' ? 'on' : ''}">مدير</button></div>`}
-      <label class="l" for="epw">كلمة مرور جديدة (اتركها فاضية لو ما تبي تغيّرها)</label><input type="password" id="epw" autocomplete="new-password">
+      <span class="l">كلمة المرور الحالية</span><div class="row pwshow"><input type="password" id="cpw" readonly class="grow" dir="ltr" value=""><button class="btn sm" id="cpwEye">إظهار</button></div>
+      <label class="l" for="epw">كلمة مرور جديدة (اتركها فاضية لو ما تبي تغيّرها)</label><div class="row"><input type="text" id="epw" class="grow" dir="ltr" autocomplete="off"></div>
       <button class="btn pri" id="eSv">احفظ</button>
       ${isOwn || me ? '' : `<button class="btn" id="eOff">${x.off ? 'شغّل الحساب' : 'أوقف الحساب مؤقتًا'}</button><button class="btn danger" id="eDel">احذف الحساب</button>`}
       <button class="btn ghost" data-close>إلغاء</button>`, (w, close) => {
       let r = x.role;
+      const cp = w.querySelector('#cpw'), eye = w.querySelector('#cpwEye');
+      readPw(x).then(p => { if (p == null) { cp.type = 'text'; cp.value = ''; cp.placeholder = 'ما انحفظت. اكتب له كلمة جديدة تحت'; eye.remove(); } else cp.value = p; });
+      eye.onclick = () => { const show = cp.type === 'password'; cp.type = show ? 'text' : 'password'; eye.textContent = show ? 'إخفاء' : 'إظهار'; };
       w.querySelectorAll('[data-r]').forEach(q => q.onclick = () => { w.querySelectorAll('[data-r]').forEach(z => z.classList.remove('on')); q.classList.add('on'); r = q.dataset.r; });
       w.querySelector('#eSv').onclick = async e => {
         const pw = w.querySelector('#epw').value, bt = e.currentTarget;
@@ -1181,23 +1201,20 @@ function vLogin(users) {
   };
   $('#lg').onclick = go; $('#lp').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
-function vMakeAdmin() {
-  page(`<h1>حساب المدير</h1><div class="mut">سوّ لنفسك اسم مستخدم وكلمة مرور. بعدها تقدر تدخل من أي جوال، وتسوي حسابات لغيرك وتحذفها.</div>
-    <div class="card"><label class="l" for="au">اسم المستخدم</label><input type="text" id="au" dir="auto" value="admin">
-      <label class="l" for="ap">كلمة المرور (٨ أحرف أو أكثر)</label><input type="password" id="ap" autocomplete="new-password"></div>
-    <button class="btn pri" id="mk">احفظ وادخل</button>`);
-  $('#mk').onclick = async () => {
-    const u = $('#au').value.trim(), pw = $('#ap').value, b = $('#mk');
-    if (!u || pw.length < 8) return toast('كلمة المرور لازم ٨ أحرف أو أكثر', 'err');
-    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
-    try {
-      const j = (await usersFile(true)) || { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: [] };
-      if ((j.users || []).length) throw new Error('فيه حسابات من قبل. سجّل دخول بحساب المدير');
-      j.users = [Object.assign(await lockFor(u, pw, 'admin', cfg.token), { owner: true })];
-      await saveUsers(j);
-      USER = { u, role: 'admin' }; localStorage.setItem('rukn_user', JSON.stringify(USER)); toast('انحفظ حسابك', 'ok'); location.hash = '#home'; route();
-    } catch (e) { toast(String(e.message).includes('403') || String(e.message).includes('404') ? 'المفتاح يحتاج صلاحية على مستودع rukn-app' : e.message, 'err'); b.disabled = false; b.textContent = 'احفظ وادخل'; }
-  };
+async function ownerIn() {
+  page('<div class="empty"><span class="spin"></span></div>');
+  const j = await usersFile(true);
+  if (j === undefined) { page(`<div class="empty"><b>ما قدرت أقرأ قائمة الحسابات</b><br><br><button class="btn pri" onclick="route()">جرّب مرة ثانية</button></div>`); return; }
+  const all = (j && j.users) || [], own = all.find(x => x.owner);
+  let u = own && own.u;
+  if (!own) {   // first run (or the owner account got lost): the default Admin account
+    const k = { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: all.filter(x => x.u.toLowerCase() !== DEF_ADMIN[0].toLowerCase()).map(x => { const y = { ...x }; delete y.owner; return y; }) };
+    try { k.users.push(Object.assign(await lockFor(DEF_ADMIN[0], DEF_ADMIN[1], 'admin', cfg.token), { owner: true })); await saveUsers(k); }
+    catch (e) { page(`<div class="empty"><b>${esc(e.message)}</b><br><br><button class="btn pri" onclick="route()">جرّب مرة ثانية</button></div>`); return; }
+    u = DEF_ADMIN[0]; toast(`دخلت بحساب المدير: ${DEF_ADMIN[0]}`, 'ok', 5000);
+  }
+  USER = { u, role: 'admin' }; localStorage.setItem('rukn_user', JSON.stringify(USER));
+  location.hash = '#home'; route();
 }
 function vSetup() {
   page(`<h1>ربط التطبيق</h1><div class="mut">التطبيق يحفظ بياناتك في مستودع GitHub الخاص فيك. البيانات هذي تنحفظ في جوالك بس.</div>
@@ -1219,7 +1236,7 @@ async function route(silent) {
   const h = decodeURIComponent(location.hash.slice(1) || 'home');
   if (h === 'setup') { vSetup(); return; }
   if (!cfg.token) { const j = await usersFile(); if (j && (j.users || []).length) vLogin(j); else vSetup(); return; }
-  if (!USER) { const j = await usersFile(true); if (j && (j.users || []).length) { logout(); return; } vMakeAdmin(); return; }
+  if (!USER) { await ownerIn(); return; }   // only someone who typed the real GitHub key gets here
   if (h === 'admin') { location.hash = '#settings'; return; }
   if (silent !== true) usersFile(true).then(j => {   // the admin deleted this account? sign out at once
     if (!j || !USER) return; const me = (j.users || []).find(x => x.u === USER.u);
