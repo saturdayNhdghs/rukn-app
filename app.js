@@ -137,6 +137,26 @@ function errAr(e) {
 }
 const kTok = n => n >= 1e6 ? num((n / 1e6).toFixed(1)) + ' مليون' : n >= 1000 ? num(Math.round(n / 1000)) + ' ألف' : num(n || 0);
 const usd = v => '$' + (v < 0.01 ? (v || 0).toFixed(4) : v.toFixed(2)) + ` (≈ ${num((v * 3.75).toFixed(v * 3.75 < 0.1 ? 3 : 2))} ريال)`;
+// the cinematic engine (paid pictures through fal.ai) and its monthly money limit, in riyals
+function cineCard(s, st) {
+  const c = s.cine || {}, mon = new Date().toISOString().slice(0, 7), g = ((st && st.gen_spend) || {})[mon] || {};
+  const cap = +(c.monthly_sar || 100), used = (g.usd || 0) * 3.75, left = Math.max(0, cap - used), pct = Math.min(100, used / cap * 100);
+  const per = g.eps ? used / g.eps : 2.5;
+  return `<div class="row"><div class="grow"><b>صور وفيديو سينمائي</b><div class="mut small">مخرج ذكي يخطط اللقطات، والصور ترسمها خدمة fal.ai، ولقطة الذروة تتحرك فيديو</div></div>
+      <button class="sw ${c.enabled ? 'on' : ''}" id="cineOn" role="switch" aria-checked="${!!c.enabled}"></button></div>
+    <label class="l" for="cineCap">الحد الشهري (ريال)</label><div class="row"><input type="number" id="cineCap" min="10" step="10" value="${esc(cap)}" class="grow"><button class="btn sm" id="cineSv">احفظ</button></div>
+    <div class="meter"><i style="width:${pct.toFixed(0)}%"></i></div>
+    <div class="grid2" style="gap:10px"><div><div class="mut small">صرفت هذا الشهر</div><b>${used.toFixed(1)} ريال</b></div><div><div class="mut small">الباقي</div><b>${left.toFixed(1)} ريال</b></div></div>
+    <div class="mut small">${g.eps ? `${num(g.eps)} حلقة · متوسط الحلقة ${per.toFixed(1)} ريال (صور ${((g.img || 0) * 3.75).toFixed(1)} · فيديو ${((g.video || 0) * 3.75).toFixed(1)})` : 'الحلقة تقريبًا ٢.٥ ريال، يعني حوالي ٧٥ ريال لو حلقة كل يوم.'}
+      لو الحلقة بتتعدى الحد، تنرسم بالمحرك المجاني ويجيك إشعار. ما ينصرف ولا ريال فوق الحد.</div>
+    <div class="mut small">يحتاج مفتاح <b>FAL_KEY</b> في أسرار GitHub.</div>`;
+}
+function bindCine(s, core) {
+  const on = $('#cineOn'); if (!on) return;
+  const save = async (patch, msg) => { try { await updJSON('data/settings.json', x => { x.cine = { ...(x.cine || {}), ...patch }; return x; }); s.cine = { ...(s.cine || {}), ...patch }; toast(msg, 'ok'); } catch (e) { toast(e.message, 'err'); } };
+  on.onclick = () => { const v = !on.classList.contains('on'); on.classList.toggle('on', v); on.setAttribute('aria-checked', v); save({ enabled: v }, v ? 'صار يرسم بالمحرك السينمائي' : 'رجع للمحرك المجاني'); };
+  $('#cineSv').onclick = () => { const v = Math.max(10, +$('#cineCap').value || 100); save({ monthly_sar: v }, `الحد صار ${v} ريال بالشهر`).then(() => { $('#cineBox').innerHTML = cineCard(s, core.st); bindCine(s, core); }); };
+}
 function usageCard(s, st) {
   const u = (st && st.usage) || {}; const mon = new Date().toISOString().slice(0, 7); const m = u[mon] || {}; const t = u.total || {};
   const perEp = t.runs ? t.cost / Math.max(1, t.runs) : 0;
@@ -398,7 +418,8 @@ async function soonCheck(hhmm, core) {
 }
 function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
   st = st || {};
-  const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : ((styles || []).find(x => x.id === sid) || {}).engine;
+  const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : (sid || '').startsWith('cine_') ? 'cine' : ((styles || []).find(x => x.id === sid) || {}).engine;
+  if (eng === 'cine') return Math.round(12 * Math.max(0.7, lenSec / 60));   // waiting for the picture engine, plus our editor
   if (eng === 'hybrid') return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 12;   // a few 3D backgrounds
   if (!is3d(sid, styles)) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 2;
   const f = { fast: 0.65, high: 1, max: 1.45 }[q || 'high'] || 1;
@@ -607,12 +628,22 @@ const BUILT = [
   { id: 'city3d_night', name: 'مدينة بالليل', tag: '3D', desc: 'أنوار الشوارع والمحلات والنوافذ' },
   { id: 'badia3d', name: 'بادية 3D', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
   { id: 'classic2d', name: 'كرتون كلاسيكي', tag: '2D', desc: 'الرسم الأساسي، الأسرع' }].map(x => ({ ...x, status: 'ready', builtin: true }));
+// the cinematic demo styles (paid pictures): their preview pictures are made once by the engine and kept in the media branch
+const CINE = [
+  { id: 'cine_epic', name: '✦ ملحمة الصحراء', desc: 'صحراء بحجم أفلام الملاحم، غروب ذهبي وغبار' },
+  { id: 'cine_kingdoms', name: '✦ الممالك القديمة', desc: 'قصور وأسوار ومدن عظيمة من الزمن القديم' },
+  { id: 'cine_oil', name: '✦ لوحة زيتية', desc: 'كأنها لوحة متحف تتحرك، ضربات فرشاة وضوء دافي' },
+  { id: 'cine_lanterns', name: '✦ ليل وقناديل', desc: 'ليل عميق، قمر وقناديل وظلال دافية' },
+  { id: 'cine_anime', name: '✦ أنمي سينمائي', desc: 'خلفيات مرسومة باليد، غيوم ناعمة وألوان حالمة' },
+  { id: 'cine_3d', name: '✦ أنيميشن 3D', desc: 'شخصيات 3D ناعمة بجودة أفلام الأنيميشن' },
+  { id: 'cine_magic', name: '✦ عالم الحكايات', desc: 'بساتين وغابات سحرية وأضواء خيالية' },
+  { id: 'cine_future', name: '✦ مدينة المستقبل', desc: 'نيون وأبراج ومطر، للخيال العلمي' }].map(x => ({ ...x, status: 'ready', builtin: true, engine: 'cine' }));
 async function loadCore() {
   const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
     getJSON('data/state.json', {}), getJSON('data/styles.json', [])]);
   window.SETTINGS = s; window.STATE = st; q.items = q.items || []; q.ideas = q.ideas || [];
-  const ids = new Set(BUILT.map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
-  return { s, q, st, styles: BUILT.concat(own), own };
+  const ids = new Set(BUILT.concat(CINE).map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
+  return { s, q, st, styles: BUILT.concat(CINE, own), own };
 }
 const metaPath = id => `data/episodes/${id}/meta.json`;
 const getMeta = id => getJSON(metaPath(id), { id });
@@ -1021,9 +1052,18 @@ async function vStyles() {
   const { s, own } = await loadCore();
   const styles = own;
   const thumbs = await Promise.all(styles.map(x => media('styles', x.id + '.jpg')));
+  const ctests = await Promise.all(styles.map(x => x.cine_test ? media('styles', x.id + '_cine.jpg') : null));
+  const cprev = await Promise.all(CINE.map(x => media('styles', x.id + '.jpg')));
+  const missing = cprev.filter(x => !x).length;
   let file = null;
   const LINE = ['بدون خطوط', 'خطوط رفيعة', 'خطوط متوسطة', 'خطوط سميكة'];
   page(`<h1>مكتبة الستايلات</h1>
+    <h2 class="mut">سينمائية ✦ المرحلة الثانية</h2>
+    <div class="mut small">تنرسم بالمحرك السينمائي، والحلقة تقريبًا ٢.٥ ريال من حدّك الشهري.</div>
+    <div class="grid2">${CINE.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative">${cprev[i] ? `<img src="${cprev[i]}" alt="" style="width:100%;height:190px;object-fit:cover;display:block">` : '<div class="ph-cine">✦</div>'}<span class="tag3">AI</span></div>
+      <div class="stc"><b>${esc(x.name.replace('✦ ', ''))}</b><div class="mut small">${esc(x.desc)}</div>
+      <div class="btns"><button class="btn sm ${s.default_style === x.id ? 'pri' : ''}" data-def="${x.id}">${s.default_style === x.id ? '✓ الافتراضي' : 'خلّه الافتراضي'}</button>${cprev[i] ? `<button class="btn sm ghost" data-redo="${x.id}">صورة ثانية</button>` : ''}</div></div></div>`).join('')}</div>
+    ${missing ? `<button class="btn pri" id="cDemo">✦ ارسم صور الستايلات السينمائية (${num(missing)} صور، تقريبًا ${num(Math.ceil(missing * 0.03 * 3.75 * 10) / 10)} ريال)</button>` : ''}
     <h2 class="mut">جاهزة</h2>
     <div class="grid2">${BUILT.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><img src="styles/${x.id}.jpg" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><span class="tag3">${x.tag}</span>${x.rec ? '<span class="tag3 tagrec">مقترح</span>' : ''}</div>
       <div class="stc"><b>${esc(x.name)}</b><div class="mut small">${esc(x.desc)}</div></div></div>`).join('')}</div>
@@ -1033,6 +1073,9 @@ async function vStyles() {
       <div style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b>${esc(x.name || x.owner_name)}</b><div class="mut small">${x.status === 'ready' ? (x.technique ? esc(x.technique) : 'جاهز') : 'يتحلل…'}</div>
       ${x.swatches ? `<div class="pal">${x.swatches.map(c => `<i style="background:${esc(c)}" title="${esc(c)}"></i>`).join('')}</div>` : ''}
       ${x.status === 'ready' && x.line !== undefined ? `<div class="mut small">${LINE[x.line] || ''}</div>` : ''}
+      ${x.dna && x.dna.identity ? `<details class="dna"><summary class="small">DNA الستايل</summary><div class="mut small" dir="ltr">${Object.entries(x.dna).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join('<br>')}</div></details>` : ''}
+      ${ctests[i] ? `<div class="small"><b>بالمحرك السينمائي:</b></div><img src="${ctests[i]}" alt="" style="width:100%;border-radius:10px">` : ''}
+      ${x.status === 'ready' && x.dna ? `<button class="btn sm" data-test="${esc(x.id)}">${ctests[i] ? 'جرّب صورة ثانية' : '✦ جرّب صورة سينمائية'} (حوالي ١٥ هللة)</button>` : ''}
       ${x.status === 'ready' && x.swatches && x.use_palette === undefined ? `<div class="small"><b>تستخدم ألوانه؟</b></div><div class="btns"><button class="btn sm pri" data-pal="${esc(x.id)}" data-v="1">إيه</button><button class="btn sm" data-pal="${esc(x.id)}" data-v="0">لا</button></div>`
         : x.use_palette !== undefined ? `<button class="btn sm ghost" data-pal="${esc(x.id)}" data-v="${x.use_palette ? 0 : 1}">${x.use_palette ? '✓ يستخدم ألوانه · غيّر' : 'الألوان الأصلية · غيّر'}</button>` : ''}
       <button class="btn sm ghost" data-rm="${esc(x.id)}">احذف</button></div></div>`).join('')}</div>
@@ -1059,6 +1102,12 @@ async function vStyles() {
     toast(v ? 'بيستخدم ألوان الفيديو' : 'بيستخدم الألوان الأصلية', 'ok'); route(true); });
   $$('[data-rm]').forEach(b => b.onclick = async () => { if (!await ask('تحذف الستايل؟', 'احذف', true)) return; await updJSON('data/styles.json', x => x.filter(y => y.id !== b.dataset.rm), []); route(); });
   bindSw('mix', v => updJSON('data/settings.json', x => { x.mix_styles = v; return x; }));
+  const cd = $('#cDemo'); if (cd) cd.onclick = () => dispatch('cine_demo', '', '', 'رسم صور الستايلات', 4).then(() => toast('بدأ يرسم. يجيك إشعار لما تخلص', 'ok')).catch(e => toast(e.message, 'err'));
+  $$('[data-redo]').forEach(b => b.onclick = () => dispatch('style_test', b.dataset.redo, '', 'صورة تجربة', 2).then(() => toast('يرسم صورة ثانية…', 'ok')).catch(e => toast(e.message, 'err')));
+  $$('[data-test]').forEach(b => b.onclick = () => dispatch('style_test', b.dataset.test, '', 'صورة تجربة', 2).then(() => toast('يرسم صورة بالستايل. يجيك إشعار', 'ok')).catch(e => toast(e.message, 'err')));
+  $$('[data-def]').forEach(b => b.onclick = async () => {
+    try { await updJSON('data/settings.json', x => { x.default_style = b.dataset.def; return x; }); toast('صار الستايل الافتراضي للحلقات الجاية', 'ok'); route(true); } catch (e) { toast(e.message, 'err'); }
+  });
 }
 
 async function vSettings() {
@@ -1081,6 +1130,8 @@ async function vSettings() {
     <div class="card acct"><div class="row"><div class="grow"><b>${esc(USER ? USER.u : '')}</b><div class="mut small">${VIEWER() ? 'حساب مشاهدة' : 'مدير'}</div></div><button class="btn sm" id="out">تسجيل خروج</button></div></div>
     ${VIEWER() ? '' : `<h2 class="mut">الحسابات</h2><div class="card" id="usersBox"><div class="mut"><span class="spin"></span></div></div>`}
     <button class="btn" id="procS">العمليات الشغّالة وإيقافها</button>
+    <h2 class="mut">المحرك السينمائي</h2>
+    <div class="card" id="cineBox">${cineCard(s, core.st)}</div>
     <h2 class="mut">استهلاك Claude</h2>
     <div class="card" id="usage">${usageCard(s, core.st)}</div>
     <h2 class="mut">الذكاء الاصطناعي</h2>
@@ -1141,6 +1192,7 @@ async function vSettings() {
     try { await updJSON('data/settings.json', x => Object.assign(x, { if_no_review: nr })); toast(nr === 'auto' ? 'صار ينشر تلقائي' : 'صار ينتظر موافقتك', 'ok'); } catch (e) { toast(e.message, 'err'); }
   });
   $('#procS').onclick = procSheet;
+  bindCine(s, core);
   if (VIEWER()) {   // viewers keep only their account card and the look of the app
     const main = $('main'); let keep = false;
     [...main.children].forEach(el => {

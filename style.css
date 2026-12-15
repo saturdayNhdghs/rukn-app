@@ -239,3 +239,8 @@ body.viewer #applyAll,body.viewer #approve,body.viewer #now,body.viewer #sched,b
 .acct b{font-size:var(--fs-lg)}
 .urow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:start;cursor:pointer}
 .urow .bad{color:var(--warn);font-weight:var(--w-b)}
+.meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 2px}
+.meter i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .4s}
+.ph-cine{height:190px;display:flex;align-items:center;justify-content:center;font-size:42px;color:var(--acc);background:linear-gradient(160deg,var(--card2,#e9dccb),var(--bg))}
+.dna summary{cursor:pointer;color:var(--acc)}
+.dna div{margin-top:6px;line-height:1.6;text-align:left}
