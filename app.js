@@ -6,8 +6,9 @@ let cfg = JSON.parse(localStorage.getItem('rukn_cfg') || '{}');
 const sha = {};          // path -> sha (for updates)
 const blobs = {};        // media cache
 let busy = JSON.parse(localStorage.getItem('rukn_busy') || 'null');
-const ACCENTS = ['#F2B544', '#E8A33D', '#F07C3E', '#E5534B', '#D6457A', '#B05CF0', '#7C6CF2', '#4F7DF0', '#2FA4E7', '#1FB5A8', '#4FC1A6', '#6CBF5A', '#A5C243', '#8E8E8E'];
-const BGS = ['#0F1B1E', '#0D1424', '#16111F', '#1C140E', '#121212', '#F6F3EC', '#FFFFFF', '#EEF4FB', '#EEF7EE', '#FBEFF2'];
+// coffee first: caramel, latte, mocha, cinnamon, honey… then a few others
+const ACCENTS = ['#C68E4E', '#D2A679', '#E0A458', '#B5651D', '#A0522D', '#8B5A2B', '#6F4E37', '#C9A227', '#8E3B46', '#556B2F', '#2F6B5E', '#4F7DF0', '#B05CF0', '#8E8E8E'];
+const BGS = ['#1B120D', '#2A1D16', '#3B2A20', '#121212', '#0F1B1E', '#F6EFE6', '#EFE3D3', '#E8D9C5', '#FBF8F3', '#FFFFFF'];
 const FONTS = [['Tajawal', 'تجوّل'], ['Almarai', 'المراعي'], ['Cairo', 'القاهرة'], ['Noto Kufi Arabic', 'كوفي'], ['Readex Pro', 'ريدكس'], ['Changa', 'تشانجا'], ['El Messiri', 'المسيري'], ['IBM Plex Sans Arabic', 'بلكس']];
 function loadFont(f) {
   let l = document.getElementById('gfont');
@@ -21,7 +22,7 @@ function toHex(c) { return '#' + c.map(v => Math.round(Math.max(0, Math.min(255,
 function mixc(a, b, k) { const x = hx(a), y = hx(b); return toHex(x.map((v, i) => v + (y[i] - v) * k)); }
 function lum(h) { const [r, g, b] = hx(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; }
 const onColor = h => lum(h) > .45 ? '#121414' : '#FFFFFF';
-function look() { return Object.assign({ accent: '#F2B544', bg: '#0F1B1E', shape: 'classic', font: 1, family: 'Tajawal' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
+function look() { return Object.assign({ accent: '#C68E4E', bg: '#1B120D', shape: 'classic', font: 1, family: 'Tajawal' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
 function applyLook(L) {
   L = L || look(); const dark = lum(L.bg) < .2, acc = L.accent, ok = dark ? mixc(acc, '#FFFFFF', .25) : mixc(acc, '#000000', .2), warn = acc;
   const W = dark ? '#FFFFFF' : '#000000';
@@ -93,6 +94,43 @@ function usageCard(s, st) {
     ${left !== null ? `<div class="banner ${left < 0.5 ? '' : 'ok'}">الباقي من رصيدك تقريبًا: <b>${usd(Math.max(0, left))}</b>${perEp ? ` · يكفي حوالي ${num(Math.floor(Math.max(0, left) / perEp))} شغلة` : ''}</div>` : ''}
     <label class="l" for="cred">كم شحنت رصيد Claude؟ (دولار)</label><div class="row"><input type="number" id="cred" min="0" step="1" value="${esc(s.credit_usd || '')}" placeholder="مثلاً: 5" class="grow"><button class="btn sm pri" id="credSv">احفظ</button></div>
     <div class="mut small">الحساب تقريبي من عدد التوكنز وأسعار Anthropic. الرصيد الرسمي في console.anthropic.com</div>`;
+}
+function hex2hsl(h) {
+  let [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let hh = 0, s = 0; const l = (mx + mn) / 2;
+  if (mx !== mn) { const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+    hh = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh *= 60; }
+  return [Math.round(hh), Math.round(s * 100), Math.round(l * 100)];
+}
+function hsl2hex(h, s, l) {
+  s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))))).toString(16).padStart(2, '0');
+  return ('#' + f(0) + f(8) + f(4)).toUpperCase();
+}
+function pickColor(title, cur, onPick) {   // modern in-app colour picker (instead of the old system dialog)
+  let [h, s, l] = hex2hsl(/^#[0-9a-f]{6}$/i.test(cur) ? cur : '#C68E4E');
+  const w = document.createElement('div'); w.className = 'sheet-bg';
+  w.innerHTML = `<div class="sheet cp"><div class="sheet-msg">${esc(title)}</div>
+    <div class="cp-prev"><i></i><input type="text" dir="ltr" maxlength="7" class="cp-hex"></div>
+    <label class="l">اللون</label><input type="range" min="0" max="359" class="cp-h">
+    <label class="l">التشبّع</label><input type="range" min="0" max="100" class="cp-s">
+    <label class="l">الفتاحة</label><input type="range" min="4" max="97" class="cp-l">
+    <div class="btns"><button class="btn pri" data-k="1">اعتمد</button><button class="btn ghost" data-k="0">إلغاء</button></div></div>`;
+  const $w = q => w.querySelector(q);
+  const sync = (fromHex) => {
+    const c = hsl2hex(h, s, l);
+    $w('.cp-prev i').style.background = c; if (!fromHex) $w('.cp-hex').value = c;
+    $w('.cp-h').value = h; $w('.cp-s').value = s; $w('.cp-l').value = l;
+    $w('.cp-h').style.background = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 360].map(x => hsl2hex(x % 360, Math.max(s, 40), 50)).join(',') + ')';
+    $w('.cp-s').style.background = `linear-gradient(90deg,${hsl2hex(h, 0, l)},${hsl2hex(h, 100, l)})`;
+    $w('.cp-l').style.background = `linear-gradient(90deg,#000,${hsl2hex(h, s, 50)},#fff)`;
+  };
+  $w('.cp-h').oninput = e => { h = +e.target.value; sync(); };
+  $w('.cp-s').oninput = e => { s = +e.target.value; sync(); };
+  $w('.cp-l').oninput = e => { l = +e.target.value; sync(); };
+  $w('.cp-hex').oninput = e => { const v = e.target.value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { [h, s, l] = hex2hsl(v); sync(true); } };
+  w.onclick = e => { const k = e.target.dataset && e.target.dataset.k; if (k === undefined && e.target !== w) return;
+    w.classList.add('out'); setTimeout(() => w.remove(), 180); if (k === '1') onPick(hsl2hex(h, s, l)); };
+  document.body.appendChild(w); sync();
 }
 function ask(msg, okText = 'أكمل', danger = false) {
   return new Promise(res => {
@@ -775,7 +813,7 @@ async function vSettings() {
     <div class="card"><label class="l" for="an">اسم التطبيق</label><input type="text" id="an" value="${esc(appName())}">
       <span class="l">لون التطبيق</span>
       <div class="swatches">${ACCENTS.map(c => `<button data-ac="${c}" aria-label="${c}" class="${look().accent.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
-      <label class="btn ghost sm" style="position:relative">🎨 لون مخصص<input type="color" id="acCustom" value="${look().accent}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+      <button class="btn ghost sm" id="acCustom">🎨 لون مخصص</button>
       <span class="l">نوع الخط</span>
       <div class="pills">${FONTS.map(([f, n]) => `<button data-ff="${f}" class="${(look().family || 'Tajawal') === f ? 'on' : ''}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
       <span class="l">حجم الخط</span>
@@ -784,7 +822,7 @@ async function vSettings() {
       <div class="shapes">${SHAPES.map(([k, n]) => `<button data-sh="${k}" class="${look().shape === k ? 'on' : ''}"><i style="${k === 'classic' ? 'background:var(--acc)' : ''}"></i><i style="${k === 'soft' ? 'border-radius:999px' : ''}${k === 'modern' ? 'box-shadow:0 3px 8px rgba(0,0,0,.25)' : ''}"></i><i></i><span class="small">${n}</span></button>`).join('')}</div>
       <span class="l">لون الخلفية</span>
       <div class="swatches">${BGS.map(c => `<button data-bg="${c}" aria-label="${c}" class="${look().bg.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c};border-color:${look().bg.toLowerCase() === c.toLowerCase() ? '' : 'var(--line2)'}"></button>`).join('')}</div>
-      <label class="btn ghost sm" style="position:relative">🎨 خلفية مخصصة<input type="color" id="bgCustom" value="${look().bg}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+      <button class="btn ghost sm" id="bgCustom">🎨 خلفية مخصصة</button>
       <button class="btn ghost sm" id="lookReset">رجّع الشكل الافتراضي</button></div>
     <h2 class="mut">أيقونة واسم التطبيق في الجوال</h2>
     <div class="card"><div class="mut small">تتغير في نسخة التطبيق الجاية: نغيّرها هنا، و GitHub يبني نسخة جديدة خلال ١٠ دقايق، وتثبّتها فوق القديمة.</div>
@@ -834,8 +872,8 @@ async function vSettings() {
   $$('[data-ff]').forEach(b => b.onclick = () => { mark('[data-ff]', b); setLook({ family: b.dataset.ff }); });
   $$('[data-fs]').forEach(b => b.onclick = () => { mark('[data-fs]', b); setLook({ font: +b.dataset.fs }); });
   $$('[data-sh]').forEach(b => b.onclick = () => { mark('[data-sh]', b); setLook({ shape: b.dataset.sh }); });
-  $('#acCustom').oninput = e => { mark('[data-ac]'); setLook({ accent: e.target.value }); };
-  $('#bgCustom').oninput = e => { mark('[data-bg]'); setLook({ bg: e.target.value }); };
+  $('#acCustom').onclick = () => pickColor('لون التطبيق', look().accent, c => { mark('[data-ac]'); setLook({ accent: c }); });
+  $('#bgCustom').onclick = () => pickColor('لون الخلفية', look().bg, c => { mark('[data-bg]'); setLook({ bg: c }); });
   $('#lookReset').onclick = () => { localStorage.removeItem('rukn_look'); applyLook(); route(); };
   secretsStatus();
   let icoBlob = null;
