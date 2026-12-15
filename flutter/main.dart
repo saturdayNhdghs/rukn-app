@@ -14,7 +14,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 // The web app lives on GitHub Pages, so updates there reach the app without rebuilding it.
 const String kAppUrl = String.fromEnvironment('APP_URL', defaultValue: 'https://saturdaynhdghs.github.io/rukn-app/');
-const Color kBg = Color(0xFF0F1B1E);
+const Color kBg = Color(0xFFEFE3D3);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,7 +31,7 @@ class RuknApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'ركن هادئ',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF2B544), brightness: Brightness.dark), scaffoldBackgroundColor: kBg),
+        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFA0522D), brightness: Brightness.light), scaffoldBackgroundColor: kBg),
         home: const Shell(),
       );
 }
@@ -43,20 +43,25 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
+  static const _links = MethodChannel('rukn/links');
   late final WebViewController _c;
   bool _loading = true;
+  bool _splash = true;
   bool _offline = false;
 
   @override
   void initState() {
     super.initState();
+    _links.setMethodCallHandler((call) async {   // a notification was tapped while the app is open
+      if (call.method == 'link') { final h = _hashFrom(call.arguments as String?); if (h.isNotEmpty) await _c.runJavaScript('location.hash = ${jsonEncode(h)};'); }
+    });
     _c = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(kBg)
       ..addJavaScriptChannel('RuknNative', onMessageReceived: (m) => _onBridge(m.message))
       ..setNavigationDelegate(NavigationDelegate(
         onPageStarted: (_) => setState(() { _loading = true; _offline = false; }),
-        onPageFinished: (_) => setState(() => _loading = false),
+        onPageFinished: (_) => setState(() { _loading = false; _splash = false; }),
         onWebResourceError: (e) { if (e.isForMainFrame ?? true) setState(() { _offline = true; _loading = false; }); },
         onNavigationRequest: (req) {
           final u = Uri.parse(req.url);
@@ -77,7 +82,20 @@ class _ShellState extends State<Shell> {
         await req.grant();
       });
     }
-    _c.loadRequest(Uri.parse(kAppUrl));
+    _open();
+  }
+
+  Future<void> _open() async {   // opened from a notification? go straight to that page
+    String? first;
+    try { first = await _links.invokeMethod<String>('initial'); } catch (_) {}
+    _c.loadRequest(Uri.parse(kAppUrl + _hashFrom(first)));
+  }
+
+  // rukn://app/editor=ID  ->  '#editor=ID'
+  String _hashFrom(String? link) {
+    if (link == null || !link.startsWith('rukn:')) return '';
+    final r = link.replaceFirst(RegExp(r'^rukn://app/?'), '');
+    return r.isEmpty ? '' : '#${Uri.decodeComponent(r)}';
   }
 
   Future<List<String>> _pickFiles(FileSelectorParams params) async {
@@ -101,6 +119,21 @@ class _ShellState extends State<Shell> {
           if (!await Gal.hasAccess()) await Gal.requestAccess();
           await Gal.putVideo(f.path, album: 'ركن هادئ');
           _toast('انحفظ الفيديو في المعرض');
+          break;
+        case 'download':
+          _toast('يحمّل الفيديو…');
+          final dir2 = await getTemporaryDirectory();
+          final name2 = (m['name'] as String? ?? 'video.mp4').replaceAll(RegExp(r'[\\/:*?"<>|]'), '');
+          final out = File('${dir2.path}/$name2');
+          final client = HttpClient();
+          final req = await client.getUrl(Uri.parse(m['url'] as String));
+          final res = await req.close();
+          if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+          await res.pipe(out.openWrite());
+          client.close();
+          if (!await Gal.hasAccess()) await Gal.requestAccess();
+          await Gal.putVideo(out.path, album: 'ركن هادئ');
+          _toast('انحفظ الفيديو في المعرض ✓');
           break;
         case 'copy':
           await Clipboard.setData(ClipboardData(text: m['text'] as String? ?? ''));
@@ -133,7 +166,22 @@ class _ShellState extends State<Shell> {
         body: SafeArea(
           child: Stack(children: [
             WebViewWidget(controller: _c),
-            if (_loading) const LinearProgressIndicator(minHeight: 3, color: Color(0xFF4FC1A6), backgroundColor: kBg),
+            IgnorePointer(
+              ignoring: !_splash,
+              child: AnimatedOpacity(
+                opacity: _splash ? 1 : 0, duration: const Duration(milliseconds: 350),
+                child: Container(
+                  color: kBg, alignment: Alignment.center,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/icon.png', width: 120, height: 120)),
+                    const SizedBox(height: 18),
+                    const Text('ركن هادئ', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: Color(0xFF2B1D14)), textDirection: TextDirection.rtl),
+                    const SizedBox(height: 22),
+                    const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3, color: Color(0xFFA0522D))),
+                  ]),
+                ),
+              ),
+            ),
             if (_offline)
               Container(
                 color: kBg, alignment: Alignment.center, padding: const EdgeInsets.all(32),

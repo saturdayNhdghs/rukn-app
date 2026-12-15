@@ -17,8 +17,47 @@ s = re.sub(r'android:label="[^"]*"', f'android:label="{name}"', s, count=1)
 q = ('    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW"/>\n'
      '            <data android:scheme="https"/>\n        </intent>\n    </queries>\n')
 s = s.replace('</manifest>', q + '</manifest>')
+# notifications open the app (rukn://app/...) instead of a web page
+link = ('            <intent-filter>\n                <action android:name="android.intent.action.VIEW"/>\n'
+        '                <category android:name="android.intent.category.DEFAULT"/>\n                <category android:name="android.intent.category.BROWSABLE"/>\n'
+        '                <data android:scheme="rukn" android:host="app"/>\n            </intent-filter>\n'
+        '            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>\n')
+if 'android:scheme="rukn"' not in s:
+    s = s.replace('</activity>', link + '        </activity>', 1)
 open(p, 'w', encoding='utf-8').write(s)
 print(s)
+
+# MainActivity: hand rukn:// links to the app (first launch and while running)
+import glob
+for f in glob.glob('android/app/src/main/kotlin/**/MainActivity.kt', recursive=True):
+    pkg = re.search(r'^package\s+([\w.]+)', open(f, encoding='utf-8').read(), re.M).group(1)
+    open(f, 'w', encoding='utf-8').write(f'''package {pkg}
+
+import android.content.Intent
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {{
+    private var links: MethodChannel? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        links = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rukn/links").also {{ ch ->
+            ch.setMethodCallHandler {{ call, result ->
+                if (call.method == "initial") result.success(intent?.dataString) else result.notImplemented()
+            }}
+        }}
+    }}
+
+    override fun onNewIntent(intent: Intent) {{
+        super.onNewIntent(intent)
+        setIntent(intent)
+        links?.invokeMethod("link", intent.dataString)
+    }}
+}}
+''')
+    print('MainActivity patched:', f)
 
 
 # ---- app icon: build adaptive layers from assets/icon.png (any square picture works)
