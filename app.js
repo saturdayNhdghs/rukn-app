@@ -141,20 +141,28 @@ const usd = v => '$' + (v < 0.01 ? (v || 0).toFixed(4) : v.toFixed(2)) + ` (≈ 
 function cineCard(s, st) {
   const c = s.cine || {}, mon = new Date().toISOString().slice(0, 7), g = ((st && st.gen_spend) || {})[mon] || {};
   const cap = +(c.monthly_sar || 100), used = (g.usd || 0) * 3.75, left = Math.max(0, cap - used), pct = Math.min(100, used / cap * 100);
-  const per = g.eps ? used / g.eps : 2.5;
-  return `<div class="row"><div class="grow"><b>صور وفيديو سينمائي</b><div class="mut small">مخرج ذكي يخطط اللقطات، والصور ترسمها خدمة fal.ai، ولقطة الذروة تتحرك فيديو</div></div>
-      <button class="sw ${c.enabled ? 'on' : ''}" id="cineOn" role="switch" aria-checked="${!!c.enabled}"></button></div>
+  const PROF = [['eco_max', 'توفير', '٠٫٠٥ (عوالم AI) أو ٠٫١٥', 'صور سريعة بجودة أقل'], ['eco', 'اقتصادي', '٠٫٣ (عوالم AI) أو ٠٫٨', 'صور جيدة'],
+    ['balanced', 'متوازن', '١٫٥–٢', 'نفس الوجوه في كل لقطة، وصورة الستايل مرجع'], ['full', 'كامل', '٢٫٥–٣', 'المتوازن + لقطة الذروة فيديو حقيقي']];
+  const pf = c.profile || 'eco', cur = PROF.find(x => x[0] === pf) || PROF[1];
+  const per = g.eps ? used / g.eps : ({ eco_max: 0.15, eco: 0.8, balanced: 1.8, full: 2.8 })[pf];
+  return `<div class="row"><div class="grow"><b>المحركات المدفوعة (fal.ai)</b><div class="mut small">تشتغل بس مع ستايلات ✦. لو طفيتها، كل الحلقات تنرسم ببلاش.</div></div>
+      <button class="sw ${c.enabled !== false ? 'on' : ''}" id="cineOn" role="switch" aria-checked="${c.enabled !== false}"></button></div>
+    <span class="l">المستوى</span><div class="seg seg4">${PROF.map(([v, t]) => `<button data-cp="${v}" class="${pf === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div class="mut small" id="cpHint"><b>${cur[1]}:</b> حوالي ${cur[2]} ريال للحلقة · ${cur[3]}. بالشهر تقريبًا ${num(Math.round(({ eco_max: 0.15, eco: 0.8, balanced: 1.8, full: 2.8 })[pf] * 30))} ريال لو حلقة كل يوم.</div>
     <label class="l" for="cineCap">الحد الشهري (ريال)</label><div class="row"><input type="number" id="cineCap" min="10" step="10" value="${esc(cap)}" class="grow"><button class="btn sm" id="cineSv">احفظ</button></div>
     <div class="meter"><i style="width:${pct.toFixed(0)}%"></i></div>
     <div class="grid2" style="gap:10px"><div><div class="mut small">صرفت هذا الشهر</div><b>${used.toFixed(1)} ريال</b></div><div><div class="mut small">الباقي</div><b>${left.toFixed(1)} ريال</b></div></div>
-    <div class="mut small">${g.eps ? `${num(g.eps)} حلقة · متوسط الحلقة ${per.toFixed(1)} ريال (صور ${((g.img || 0) * 3.75).toFixed(1)} · فيديو ${((g.video || 0) * 3.75).toFixed(1)})` : 'الحلقة تقريبًا ٢.٥ ريال، يعني حوالي ٧٥ ريال لو حلقة كل يوم.'}
+    <div class="mut small">${g.eps ? `${num(g.eps)} حلقة هالشهر · متوسطها ${per.toFixed(2)} ريال (صور ${((g.img || 0) * 3.75).toFixed(1)} · فيديو ${((g.video || 0) * 3.75).toFixed(1)}).` : ''}
+      التعديلات تدفع بس على اللقطات اللي تغيّرت، وتغيير الصوت والكلام ببلاش.
       لو الحلقة بتتعدى الحد، تنرسم بالمحرك المجاني ويجيك إشعار. ما ينصرف ولا ريال فوق الحد.</div>
     <div class="mut small">يحتاج مفتاح <b>FAL_KEY</b> في أسرار GitHub.</div>`;
 }
 function bindCine(s, core) {
   const on = $('#cineOn'); if (!on) return;
   const save = async (patch, msg) => { try { await updJSON('data/settings.json', x => { x.cine = { ...(x.cine || {}), ...patch }; return x; }); s.cine = { ...(s.cine || {}), ...patch }; toast(msg, 'ok'); } catch (e) { toast(e.message, 'err'); } };
-  on.onclick = () => { const v = !on.classList.contains('on'); on.classList.toggle('on', v); on.setAttribute('aria-checked', v); save({ enabled: v }, v ? 'صار يرسم بالمحرك السينمائي' : 'رجع للمحرك المجاني'); };
+  on.onclick = () => { const v = !on.classList.contains('on'); on.classList.toggle('on', v); on.setAttribute('aria-checked', v); save({ enabled: v }, v ? 'المحركات المدفوعة شغّالة لستايلات ✦' : 'كل الحلقات بترسم ببلاش'); };
+  $$('[data-cp]').forEach(b => b.onclick = () => { $$('[data-cp]').forEach(x => x.classList.remove('on')); b.classList.add('on');
+    save({ profile: b.dataset.cp }, 'تغيّر المستوى').then(() => { $('#cineBox').innerHTML = cineCard(s, core.st); bindCine(s, core); }); });
   $('#cineSv').onclick = () => { const v = Math.max(10, +$('#cineCap').value || 100); save({ monthly_sar: v }, `الحد صار ${v} ريال بالشهر`).then(() => { $('#cineBox').innerHTML = cineCard(s, core.st); bindCine(s, core); }); };
 }
 function usageCard(s, st) {
@@ -419,6 +427,7 @@ async function soonCheck(hhmm, core) {
 function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
   st = st || {};
   const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : (sid || '').startsWith('cine_') ? 'cine' : ((styles || []).find(x => x.id === sid) || {}).engine;
+  if (eng === 'aiworld' || (sid || '').startsWith('ai')) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 4;
   if (eng === 'cine') return Math.round(12 * Math.max(0.7, lenSec / 60));   // waiting for the picture engine, plus our editor
   if (eng === 'hybrid') return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 12;   // a few 3D backgrounds
   if (!is3d(sid, styles)) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 2;
@@ -628,6 +637,10 @@ const BUILT = [
   { id: 'city3d_night', name: 'مدينة بالليل', tag: '3D', desc: 'أنوار الشوارع والمحلات والنوافذ' },
   { id: 'badia3d', name: 'بادية 3D', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
   { id: 'classic2d', name: 'كرتون كلاسيكي', tag: '2D', desc: 'الرسم الأساسي، الأسرع' }].map(x => ({ ...x, status: 'ready', builtin: true }));
+// AI-painted worlds with our own animated characters on top (recommended)
+const AIW = [
+  { id: 'ai3d', name: '✦ عالم AI ثلاثي الأبعاد', desc: 'شخصياتنا المتحركة في عوالم 3D يرسمها الذكاء الاصطناعي، حوالي ٣٠ هللة للحلقة', rec: true },
+  { id: 'ai2d', name: '✦ رسم يدوي AI', desc: 'شخصياتنا المتحركة في خلفيات مرسومة باليد بالذكاء الاصطناعي، حوالي ٣٠ هللة للحلقة', rec: true }].map(x => ({ ...x, status: 'ready', builtin: true, engine: 'aiworld' }));
 // the cinematic demo styles (paid pictures): their preview pictures are made once by the engine and kept in the media branch
 const CINE = [
   { id: 'cine_epic', name: '✦ ملحمة الصحراء', desc: 'صحراء بحجم أفلام الملاحم، غروب ذهبي وغبار' },
@@ -642,8 +655,8 @@ async function loadCore() {
   const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
     getJSON('data/state.json', {}), getJSON('data/styles.json', [])]);
   window.SETTINGS = s; window.STATE = st; q.items = q.items || []; q.ideas = q.ideas || [];
-  const ids = new Set(BUILT.concat(CINE).map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
-  return { s, q, st, styles: BUILT.concat(CINE, own), own };
+  const ids = new Set(BUILT.concat(AIW, CINE).map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
+  return { s, q, st, styles: AIW.concat(BUILT, CINE, own), own };
 }
 const metaPath = id => `data/episodes/${id}/meta.json`;
 const getMeta = id => getJSON(metaPath(id), { id });
@@ -861,7 +874,7 @@ async function vEditor(id) {
     ${sw('mascot', m.mascot_outro !== false, 'شخصية القناة في الختام', 'تقول كلمتك ثم: اشترك عشان يوصلك الجديد')}
     <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div id="qWrap"><span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-eq="${v}" class="${(m.q3d || core.s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-      <div class="mut small" id="eta"></div>${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
+      <div class="mut small" id="eta"></div>${m.engine_used === 'free' && m.cine_why ? `<div class="banner">انرسمت بالمحرك المجاني بدل السينمائي: ${esc(m.cine_why)}</div>` : ''}${m.gen_cost ? `<div class="mut small">✦ الصور والفيديو السينمائي: ${(m.gen_cost.usd * 3.75).toFixed(2)} ريال (صور ${((m.gen_cost.img + (m.gen_cost.retries || 0)) * 3.75).toFixed(2)} · فيديو ${(m.gen_cost.video * 3.75).toFixed(2)})</div>` : ''}${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
     <div class="card"><span class="l">المؤثرات الصوتية في هذي الحلقة</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-esx="${v}" class="${(m.sfx_level || core.s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <button class="btn" id="remix">طبّق على الصوت بس (دقيقتين)</button><div class="mut small">يغيّر الصوت بدون ما يعيد رسم الحلقة.</div></div>
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
@@ -1058,8 +1071,13 @@ async function vStyles() {
   let file = null;
   const LINE = ['بدون خطوط', 'خطوط رفيعة', 'خطوط متوسطة', 'خطوط سميكة'];
   page(`<h1>مكتبة الستايلات</h1>
-    <h2 class="mut">سينمائية ✦ المرحلة الثانية</h2>
-    <div class="mut small">تنرسم بالمحرك السينمائي، والحلقة تقريبًا ٢.٥ ريال من حدّك الشهري.</div>
+    <h2 class="mut">عوالم الذكاء الاصطناعي ✦ مع شخصياتنا المتحركة</h2>
+    <div class="mut small">الذكاء الاصطناعي يرسم الأماكن بس، وشخصياتنا تتكلم وتتحرك وتتغير تعابيرها فوقها. كل مكان مختلف ينرسم مرة وحدة.</div>
+    <div class="grid2">${AIW.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><div class="ph-cine">${x.id === 'ai3d' ? '◆' : '✎'}</div><span class="tag3">AI</span><span class="tag3 tagrec">مقترح</span></div>
+      <div class="stc"><b>${esc(x.name.replace('✦ ', ''))}</b><div class="mut small">${esc(x.desc)}</div>
+      <div class="btns"><button class="btn sm ${s.default_style === x.id ? 'pri' : ''}" data-def="${x.id}">${s.default_style === x.id ? '✓ الافتراضي' : 'خلّه الافتراضي'}</button></div></div></div>`).join('')}</div>
+    <h2 class="mut">سينمائية بصور ثابتة (تجريبي)</h2>
+    <div class="mut small">تنرسم بالمحرك السينمائي. التكلفة حسب المستوى اللي تختاره في الإعدادات، من ١٥ هللة لين ٣ ريال للحلقة.</div>
     <div class="grid2">${CINE.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative">${cprev[i] ? `<img src="${cprev[i]}" alt="" style="width:100%;height:190px;object-fit:cover;display:block">` : '<div class="ph-cine">✦</div>'}<span class="tag3">AI</span></div>
       <div class="stc"><b>${esc(x.name.replace('✦ ', ''))}</b><div class="mut small">${esc(x.desc)}</div>
       <div class="btns"><button class="btn sm ${s.default_style === x.id ? 'pri' : ''}" data-def="${x.id}">${s.default_style === x.id ? '✓ الافتراضي' : 'خلّه الافتراضي'}</button>${cprev[i] ? `<button class="btn sm ghost" data-redo="${x.id}">صورة ثانية</button>` : ''}</div></div></div>`).join('')}</div>
@@ -1130,7 +1148,7 @@ async function vSettings() {
     <div class="card acct"><div class="row"><div class="grow"><b>${esc(USER ? USER.u : '')}</b><div class="mut small">${VIEWER() ? 'حساب مشاهدة' : 'مدير'}</div></div><button class="btn sm" id="out">تسجيل خروج</button></div></div>
     ${VIEWER() ? '' : `<h2 class="mut">الحسابات</h2><div class="card" id="usersBox"><div class="mut"><span class="spin"></span></div></div>`}
     <button class="btn" id="procS">العمليات الشغّالة وإيقافها</button>
-    <h2 class="mut">المحرك السينمائي</h2>
+    <h2 class="mut">الذكاء الاصطناعي للصور</h2>
     <div class="card" id="cineBox">${cineCard(s, core.st)}</div>
     <h2 class="mut">استهلاك Claude</h2>
     <div class="card" id="usage">${usageCard(s, core.st)}</div>
