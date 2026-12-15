@@ -1,0 +1,17 @@
+{
+ "owner": "saturdayNhdghs",
+ "repo": "rukn",
+ "appRepo": "rukn-app",
+ "users": [
+  {
+   "u": "admin",
+   "role": "admin",
+   "salt": "bSWbh9GfJm6Gzo1KHBBR4Q==",
+   "ver": "+qySY5a5G4VsLBmWwAx/LQPp958oaSrev9oJjKVaZkE=",
+   "iv": "Y7R1eYEp3n7YeP/H",
+   "tok": "sjRcn0yVv+uoUHUfI1gFbVHA0CLboEbwjz/LJ9wUbi8DMCQ8GOyhP/EThlP1LTCcBoqWiRVvIfmwZm1LFrxCMypTLCSXhLAixxDhXNpcZ1awSIChnahpbtozE+fLwpvHmqYALx5GH5Raf4BE+Q==",
+   "at": "2026-12-15T12:47:27.453Z",
+   "owner": true
+  }
+ ]
+}
