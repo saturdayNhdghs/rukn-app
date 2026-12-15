@@ -178,7 +178,25 @@ const ICON = {
   warn: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6A2 2 0 0 0 22 18L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
 };
 const ART = `<svg class="art" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true"><defs><radialGradient id="gl" cx=".5" cy=".45" r=".5"><stop offset="0" stop-color="var(--acc)" stop-opacity=".45"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="56" r="56" fill="url(#gl)"/><path d="M60 22a30 30 0 1 0 26 45a24 24 0 1 1-26-45z" fill="var(--acc)"/><circle cx="30" cy="30" r="2.5" fill="var(--tx)"/><circle cx="92" cy="24" r="1.8" fill="var(--tx)"/><circle cx="98" cy="58" r="2.2" fill="var(--tx)"/></svg>`;
-const greet = () => { const h = new Date().getHours(); return h < 5 ? 'سهرة هادئة' : h < 12 ? 'صباح الخير' : h < 17 ? 'يومك سعيد' : 'مساء الخير'; };
+// the hero picture follows the day: coffee in the morning, a desert sunset after Asr, the crescent at night
+function dayPart() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m >= 300 && m < 900 ? 'morning' : m >= 900 && m < 1110 ? 'asr' : 'night'; }
+const GLOW = `<defs><radialGradient id="gl" cx=".5" cy=".45" r=".5"><stop offset="0" stop-color="var(--acc)" stop-opacity=".45"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></radialGradient></defs><circle cx="60" cy="56" r="56" fill="url(#gl)"/>`;
+const ART_COFFEE = `<svg class="art" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">${GLOW}
+  <g class="steam" fill="none" stroke="var(--tx)" stroke-opacity=".55" stroke-width="3.2" stroke-linecap="round">
+    <path d="M50 44c-5-6 5-10 0-17"/><path d="M61 42c-5-6 5-10 0-17"/><path d="M72 44c-5-6 5-10 0-17"/></g>
+  <ellipse cx="60" cy="95" rx="34" ry="6" fill="var(--acc)" opacity=".55"/>
+  <path d="M34 52h52v20a26 26 0 0 1-52 0z" fill="var(--acc)"/>
+  <path d="M86 58h6a10 10 0 0 1 0 20h-7" fill="none" stroke="var(--acc)" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="60" cy="52" rx="26" ry="5" fill="var(--s2)"/><ellipse cx="60" cy="53" rx="22" ry="3.6" fill="var(--bg)"/></svg>`;
+const ART_ASR = `<svg class="art" width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">${GLOW}
+  <circle cx="60" cy="62" r="20" fill="var(--acc)"/>
+  <clipPath id="dc"><circle cx="60" cy="60" r="50"/></clipPath>
+  <g clip-path="url(#dc)"><path d="M0 80q30-14 60-2t60-4v46H0z" fill="var(--s2)"/><path d="M0 88q32-10 62 0t58-6v38H0z" fill="var(--acc)" opacity=".35"/></g>
+  <path d="M86 86l2-26" stroke="var(--tx)" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"/>
+  <g fill="var(--tx)" fill-opacity=".7"><path d="M88 60c-8-6-16-4-20 0 6-1 13-1 20 0z"/><path d="M88 60c4-8 12-10 18-8-6 1-12 4-18 8z"/><path d="M88 60c-3-8-9-12-15-12 5 3 10 7 15 12z"/><path d="M88 60c8-3 15 0 18 5-6-2-12-3-18-5z"/></g>
+  <path d="M28 44q4-3 8 0M38 38q3-2 6 0" fill="none" stroke="var(--tx)" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/></svg>`;
+function heroArt() { return { morning: ART_COFFEE, asr: ART_ASR }[dayPart()] || ART; }
+const greet = () => { const h = new Date().getHours(), p = dayPart(); return p === 'morning' ? (h < 12 ? 'صباح الخير' : 'يومك سعيد') : p === 'asr' ? 'طاب يومك' : h < 5 ? 'سهرة هادئة 🌙' : 'مساء الخير 🌙'; };
 const STATUS = { new: ['جديد', 'n'], transcribing: ['يتفرّغ', 'n'], writing: ['يكتب القصة', 'n'], needs_review: ['يحتاج مراجعة', ''],
   ready: ['جاهز', 'ok'], rendering: ['يترسم', 'n'], rendered: ['بانتظار موافقتك', ''], publishing: ['ينرفع', 'n'],
   published: ['منشور', 'ok'], failed: ['فشل', 'bad'] };
@@ -270,6 +288,8 @@ const LENS = [[30, '٣٠ ث'], [45, '٤٥ ث'], [60, 'دقيقة'], [90, 'دقي
 function is3d(sid, styles) { return THREE_D.has(sid) || ((styles || []).find(x => x.id === sid) || {}).engine === '3d'; }
 function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
   st = st || {};
+  const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : ((styles || []).find(x => x.id === sid) || {}).engine;
+  if (eng === 'hybrid') return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 12;   // a few 3D backgrounds
   if (!is3d(sid, styles)) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 2;
   const f = { fast: 0.65, high: 1, max: 1.45 }[q || 'high'] || 1;
   return Math.min(125, Math.round((st.render_min_3d || 95) * f * Math.max(0.6, lenSec / 60)) + 3);   // the renderer keeps itself within ~2 hours
@@ -279,7 +299,7 @@ function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 
   return new Promise(res => {
     let sty = cur.style || s.default_style || 'auto', q = cur.q3d || s.quality_3d || 'high', len = +(cur.length || s.story_seconds || 60), pace = cur.pace || s.tts_pace || 'normal';
     const w = document.createElement('div'); w.className = 'sheet-bg';
-    const opts = [['auto', 'تلقائي']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : '')]));
+    const opts = [['auto', 'تلقائي']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : x.engine === 'hybrid' ? ' · 2D+3D' : '')]));
     const draw = () => {
       const three = is3d(sty, styles);
       w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-msg" style="text-align:start">${esc(title)}</div>
@@ -315,7 +335,7 @@ async function dispatch(action, id = '', arg = '', label = '', expect = 0) {
   showBusy(); pollBusy();
 }
 // expected minutes per job, used for a smooth progress estimate between real step updates
-const EXPECT = { process: 2.5, render: 5, replan: 6, edit: 6, publish: 3, style: 2.5, prepare: 7, topic: 7 };
+const EXPECT = { remix: 2, process: 2.5, render: 5, replan: 6, edit: 6, publish: 3, style: 2.5, prepare: 7, topic: 7 };
 const STEP_AR = [[/Set up job|checkout/i, 'يجهّز الجهاز'], [/System packages|setup-python|pip/i, 'يثبّت الأدوات'], [/^Run$/i, 'يشتغل على طلبك'], [/Save data/i, 'يحفظ النتيجة'], [/Post|Complete/i, 'يختم']];
 let prog = { pct: 0, stage: 'بانتظار دوره', steps: 0 };
 let busyHidden = false;
@@ -399,9 +419,11 @@ async function secretsStatus() {
 
 // ------------------------------------------------------------------ data
 const BUILT = [
-  { id: 'city3d', name: 'مدينة واقعية', tag: '3D', desc: 'شوارع وسيارات ومباني وإضاءة سينمائية' },
+  { id: 'hybrid_badia', name: 'عالم 3D · بادية', tag: '2D+3D', desc: 'كرتون حر الحركة في بادية ثلاثية الأبعاد', rec: true },
+  { id: 'hybrid', name: 'عالم 3D · مدينة', tag: '2D+3D', desc: 'كرتون حر الحركة في مدينة وبحر وبساتين 3D', rec: true },
+  { id: 'city3d', name: 'مدينة واقعية', tag: '3D', desc: 'شوارع وسيارات ومبانٍ بإضاءة سينمائية' },
   { id: 'city3d_night', name: 'مدينة بالليل', tag: '3D', desc: 'أنوار الشوارع والمحلات والنوافذ' },
-  { id: 'badia3d', name: 'بادية ثلاثي الأبعاد', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
+  { id: 'badia3d', name: 'بادية 3D', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
   { id: 'classic2d', name: 'كرتون كلاسيكي', tag: '2D', desc: 'الرسم الأساسي، الأسرع' }].map(x => ({ ...x, status: 'ready', builtin: true }));
 async function loadCore() {
   const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
@@ -425,7 +447,7 @@ function paint(html, tab, foot) {
   if (!SILENT) window.scrollTo(0, 0); else $('main').classList.add('noanim');
   showBusy();
 }
-const topBar = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow" style="font-size:20px">${title}</h1>${extra}</div>`;
+const topBar = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow page-t">${title}</h1>${extra}</div>`;
 const sw = (id, on, label, sub = '') => `<div class="card"><div class="row"><div class="grow"><div>${label}</div>${sub ? `<div class="mut small">${sub}</div>` : ''}</div><button class="sw ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}"></button></div></div>`;
 function bindSw(id, fn) { const b = $('#' + id); if (b) b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); fn(b.classList.contains('on')); }; }
 let SILENT = false;
@@ -443,7 +465,7 @@ async function vHome() {
     const go = tm.status === 'needs_review' ? `#review=${tid}` : `#editor=${tid}`;
     todayHtml = `<div class="card"><div class="row"><b class="grow">حلقة اليوم</b>${chip(tm.status)}</div>
       <div class="row" style="align-items:stretch">${th ? `<img class="thumb" src="${th}" alt="">` : '<div class="thumb"></div>'}
-      <div class="grow" style="display:flex;flex-direction:column;gap:6px"><b style="font-size:17px;line-height:1.5">${esc(tm.title || 'بدون عنوان')}</b>
+      <div class="grow" style="display:flex;flex-direction:column;gap:6px"><b class="t-title">${esc(tm.title || 'بدون عنوان')}</b>
       ${tm.source_name ? `<span class="mut">المصدر: ${esc(tm.source_name)}</span>` : ''}
       ${tm.video_duration ? `<span class="mut">المدة: ${fmtT(tm.video_duration)}</span>` : ''}
       ${tm.status === 'rendered' && !tm.approved ? `<span class="mut" style="color:var(--warn);margin-top:auto">${s.if_no_review === 'auto' ? `ينشر تلقائي ${esc(s.publish_time)} لو ما راجعت` : 'ينتظر موافقتك قبل النشر'}</span>` : ''}
@@ -458,7 +480,7 @@ async function vHome() {
   const dirs2 = (await ghCached(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().filter(d => d !== tid).slice(0, 12);
   const recent = (await Promise.all(dirs2.map(getMeta))).filter(m => !m.deleted).slice(0, 8);
   document.title = appName();
-  page(`<div class="hero"><div class="grow"><div class="hi">${greet()} 👋</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${ART}</div>
+  page(`<div class="hero"><div class="grow"><div class="hi">${greet()}</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${heroArt()}</div>
     ${todayHtml}
     ${left <= (s.alert_threshold || 2) ? `<a class="banner" href="#add">${ICON.warn}<span class="grow">القائمة قربت تخلص: باقي ${num(left)} مقاطع</span><b>أضف</b></a>` : ''}
     <div class="grid3"><div class="stat"><b>${num(left)}</b><span class="mut small">في القائمة</span></div>
@@ -539,7 +561,7 @@ async function vEditor(id) {
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
-  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : '')]));
+  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : x.engine === 'hybrid' ? ' · 2D+3D' : '')]));
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'failed' ? `<div class="banner bad">${esc(errAr(m.error))}</div><button class="btn pri" id="retry">↻ حاول مرة ثانية</button>` : '') +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
@@ -559,6 +581,8 @@ async function vEditor(id) {
     <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div id="qWrap"><span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-eq="${v}" class="${(m.q3d || core.s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       <div class="mut small" id="eta"></div>${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
+    <div class="card"><span class="l">المؤثرات الصوتية في هذي الحلقة</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-esx="${v}" class="${(m.sfx_level || core.s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <button class="btn" id="remix">طبّق على الصوت بس (دقيقتين)</button><div class="mut small">يغيّر الصوت بدون ما يعيد رسم الحلقة.</div></div>
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
   mountPlayers();
@@ -577,6 +601,11 @@ async function vEditor(id) {
   $('#style').onchange = eta; $$('[data-eq]').forEach(b => b.onclick = () => { $$('[data-eq]').forEach(x => x.classList.remove('on')); b.classList.add('on'); eq = b.dataset.eq; eta(); }); eta();
   const expectNow = () => estMin($('#style').value, eq, core.styles, core.st, lenS);
   const saveMeta = () => updJSON(metaPath(id), x => { x.lesson = $('#lesson').value.trim(); x.mascot_outro = $('#mascot').classList.contains('on'); x.style = $('#style').value; x.q3d = eq; return x; });
+  let esx = m.sfx_level || core.s.sfx_level || 'light';
+  $$('[data-esx]').forEach(b => b.onclick = () => { $$('[data-esx]').forEach(x => x.classList.remove('on')); b.classList.add('on'); esx = b.dataset.esx; });
+  $('#remix').onclick = async () => { const b = $('#remix'); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { await updJSON(metaPath(id), x => ({ ...x, sfx_level: esx })); await dispatch('remix', id, '', 'تعديل الصوت', 2); toast('بيتعدّل الصوت خلال دقيقتين', 'ok'); }
+    catch (e) { toast(e.message, 'err'); } b.disabled = false; b.textContent = 'طبّق على الصوت بس (دقيقتين)'; };
   $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم', expectNow()); };
   $('#replan').onclick = async () => { if (!await ask('بيرسم المشاهد من الصفر، وتعديلاتك على المشاهد بتروح. أكمل؟', 'ارسمها من جديد', true)) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
   const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة', expectNow() + 1); };
@@ -584,7 +613,7 @@ async function vEditor(id) {
 
 async function vRecord(id, kind) {
   page(topBar(kind === 'intro' ? 'سجّل مقدمة' : 'سجّل ختام', `#editor=${id}`) +
-    `<div class="card mut" style="font-size:14px;color:var(--tx2)"><span class="small mut">اقتراح تقوله:</span><br>${kind === 'intro' ? 'حيّاكم في ركن هادئ، قصة اليوم…' : 'وش رأيكم في القصة؟ اكتبوا لي في التعليقات'}</div>
+    `<div class="card t-body"><span class="small mut">اقتراح تقوله:</span><br>${kind === 'intro' ? 'حيّاكم في ركن هادئ، قصة اليوم…' : 'وش رأيكم في القصة؟ اكتبوا لي في التعليقات'}</div>
     <div style="text-align:center;padding:20px 0"><div id="tm" style="font-size:34px;font-weight:700">٠:٠٠</div></div>
     <button class="rec" id="rec" aria-label="ابدأ التسجيل">${ICON.mic}</button>
     <div class="mut" id="hint" style="text-align:center">اضغط وابدأ التسجيل</div>
@@ -744,11 +773,11 @@ async function vStyles() {
   const LINE = ['بدون خطوط', 'خطوط رفيعة', 'خطوط متوسطة', 'خطوط سميكة'];
   page(`<h1>مكتبة الستايلات</h1>
     <h2 class="mut">جاهزة</h2>
-    <div class="grid2">${BUILT.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><img src="styles/${x.id}.jpg" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><span class="tag3">${x.tag}</span></div>
-      <div style="padding:10px 12px"><b>${esc(x.name)}</b><div class="mut small">${esc(x.desc)}</div></div></div>`).join('')}</div>
+    <div class="grid2">${BUILT.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><img src="styles/${x.id}.jpg" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><span class="tag3">${x.tag}</span>${x.rec ? '<span class="tag3 tagrec">مقترح</span>' : ''}</div>
+      <div class="stc"><b>${esc(x.name)}</b><div class="mut small">${esc(x.desc)}</div></div></div>`).join('')}</div>
     <div class="mut small">تختار الستايل لكل حلقة من المحرّر. الـ3D يحتاج تقريبًا ساعة للحلقة.</div>
     <h2 class="mut">ستايلاتك</h2>
-    <div class="grid2">${styles.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative">${thumbs[i] ? `<img src="${thumbs[i]}" alt="" style="width:100%;height:120px;object-fit:cover;display:block">` : '<div style="height:120px;background:var(--s2)"></div>'}${x.engine ? `<span class="tag3">${x.engine === '3d' ? '3D' : '2D'}</span>` : ''}</div>
+    <div class="grid2">${styles.map((x, i) => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative">${thumbs[i] ? `<img src="${thumbs[i]}" alt="" style="width:100%;height:120px;object-fit:cover;display:block">` : '<div style="height:120px;background:var(--s2)"></div>'}${x.engine ? `<span class="tag3">${x.engine === '3d' ? '3D' : x.engine === 'hybrid' ? '2D+3D' : '2D'}</span>` : ''}</div>
       <div style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><b>${esc(x.name || x.owner_name)}</b><div class="mut small">${x.status === 'ready' ? (x.technique ? esc(x.technique) : 'جاهز') : 'يتحلل…'}</div>
       ${x.swatches ? `<div class="pal">${x.swatches.map(c => `<i style="background:${esc(c)}" title="${esc(c)}"></i>`).join('')}</div>` : ''}
       ${x.status === 'ready' && x.line !== undefined ? `<div class="mut small">${LINE[x.line] || ''}</div>` : ''}
@@ -789,7 +818,7 @@ async function vSettings() {
       <label class="l" for="rh">مهلة المراجعة قبل النشر (ساعات)</label><input type="number" id="rh" min="1" max="12" value="${esc(s.review_hours || 2)}">
       <span class="l">لو ما راجعت الحلقة</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">ينتظرني</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">ينشر لحاله</button></div></div>
     ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ')}
-    <div class="card row"><span class="grow">نبّهني لما يبقى في القائمة</span><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}" style="width:80px"></div>
+    <div class="card"><label class="l" for="al">نبّهني لما يبقى في القائمة (عدد المقاطع)</label><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}"></div>
     <h2 class="mut">الحلقات التلقائية</h2>
     <div class="card"><label class="l" for="dSt">الستايل الافتراضي</label><select id="dSt">${[['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : '')])).map(([v, t]) => `<option value="${esc(v)}" ${(s.default_style || 'auto') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-dq="${v}" class="${(s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -807,6 +836,8 @@ async function vSettings() {
         <label class="l" for="elv">رقم الصوت (Voice ID) من ElevenLabs</label><div class="row"><input type="text" id="elv" dir="ltr" value="${esc(s.eleven_voice || '')}" placeholder="مثلاً: 21m00Tcm4TlvDq8ikWAM" class="grow"><button class="btn sm" id="elvSv">احفظ</button></div>
         <div class="mut small">اختر صوت خليجي من <a href="https://elevenlabs.io/app/voice-library?language=ar" target="_blank">مكتبة الأصوات</a> واضغط عليه، وانسخ الـ Voice ID. والمفتاح تحطه تحت في «الربط بالخدمات». المجاني فيه ١٠ دقايق بالشهر ولا يسمح بالاستخدام التجاري، وللقنوات المربحة تحتاج اشتراك Starter. ولو صار فيه مشكلة، يرجع للصوت المجاني لحاله.</div></div>
       <span class="l">رتم الراوي</span><div class="seg">${PACES.map(([v, t]) => `<button data-tp="${v}" class="${(s.tts_pace || 'normal') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+    <div class="card"><span class="l">المؤثرات الصوتية</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-sx="${v}" class="${(s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="mut small">خفيفة: صوت ناعم بين بعض المشاهد ولحظات مهمة بس، تحت صوت الراوي.</div></div>
     ${sw('tash', s.tashkeel !== false, 'تشكيل نص الراوي', 'Claude يشكّل القصة (ضمة وفتحة وكسرة) عشان الراوي ينطق صح')}
     ${sw('ctash', !!s.caption_tashkeel, 'أظهر التشكيل في الكتابة على الفيديو', 'مثل المقاطع اللي فيها الكلام مشكّل')}
     <h2 class="mut">المظهر</h2>
@@ -854,6 +885,7 @@ async function vSettings() {
   $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); $('#elBox').style.display = b.dataset.nr === 'eleven' ? 'flex' : 'none';
     updJSON('data/settings.json', x => { x.narrator = b.dataset.nr; return x; }); });
   $('#elvSv').onclick = async () => { await updJSON('data/settings.json', x => { x.eleven_voice = $('#elv').value.trim(); return x; }); toast('انحفظ رقم الصوت', 'ok'); };
+  $$('[data-sx]').forEach(b => b.onclick = () => { $$('[data-sx]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.sfx_level = b.dataset.sx; return x; }); });
   bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
   bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
   const dEta = () => { const lead = estMin($('#dSt').value, s.quality_3d, core.styles, core.st, +s.story_seconds || 60);
