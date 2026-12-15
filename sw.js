@@ -1,5 +1,5 @@
 // Always try the newest app first (so updates show at once); fall back to the saved copy when offline or slow.
-const CACHE = 'rukn-v34';
+const CACHE = 'rukn-v38';
 const SHELL = ['./', 'index.html', 'app.js', 'sealbox.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => fetch(new Request(u, { cache: 'reload' })).then(r => r.ok && c.put(u, r)).catch(() => 0)))));

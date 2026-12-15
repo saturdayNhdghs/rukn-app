@@ -252,7 +252,7 @@ const ART_ASR = `<svg class="art" width="120" height="120" viewBox="0 0 120 120"
 function heroArt() { return { morning: ART_COFFEE, asr: ART_ASR }[dayPart()] || ART; }
 const greet = () => { const h = new Date().getHours(), p = dayPart(); return p === 'morning' ? (h < 12 ? 'صباح الخير' : 'يومك سعيد') : p === 'asr' ? 'طاب يومك' : h < 5 ? 'سهرة هادئة 🌙' : 'مساء الخير 🌙'; };
 const STATUS = { new: ['جديد', 'n'], transcribing: ['يتفرّغ', 'n'], writing: ['يكتب القصة', 'n'], needs_review: ['يحتاج مراجعة', ''],
-  ready: ['جاهز', 'ok'], rendering: ['يترسم', 'n'], rendered: ['بانتظار موافقتك', ''], publishing: ['ينرفع', 'n'],
+  ready: ['جاهز', 'ok'], rendering: ['يترسم', 'n'], rendered: ['مرسومة', ''], approved: ['جاهزة للنشر', 'ok'], publishing: ['ينرفع', 'n'],
   published: ['منشور', 'ok'], failed: ['فشل', 'bad'] };
 const chip = st => { const [t, c] = STATUS[st] || [st || '—', 'n']; return `<span class="chip ${c}">${esc(t)}</span>`; };
 const BG_AR = { room: 'غرفة', palace: 'قصر', house: 'بيت', street: 'شارع', market: 'سوق', desert: 'صحراء', sea: 'بحر', garden: 'حديقة' };
@@ -341,6 +341,42 @@ const QUAL = [['fast', 'سريع'], ['high', 'عالي'], ['max', 'أقصى']];
 const PACES = [['slow', 'بطيء'], ['normal', 'عادي'], ['fast', 'سريع']];
 const LENS = [[30, '٣٠ ث'], [45, '٤٥ ث'], [60, 'دقيقة'], [90, 'دقيقة ونص']];
 function is3d(sid, styles) { return THREE_D.has(sid) || ((styles || []).find(x => x.id === sid) || {}).engine === '3d'; }
+// «أوافق»: from the list, the episode page, or the button under a notification
+async function approveEp(id, btn) {
+  if (VIEWER()) return toast('حسابك للمشاهدة بس', 'err');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
+  try {
+    await updJSON(metaPath(id), x => ({ ...x, approved: true }));
+    const s = await getJSON('data/settings.json', {}, true), st = await getJSON('data/state.json', {}, true);
+    const tz = s.timezone || 'Asia/Riyadh', [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+    const [ph, pm] = String(s.publish_time || '18:00').split(':').map(Number), late = hh * 60 + mm >= ph * 60 + pm;
+    const isToday = (st.days || {})[today()] === id, m = await getMeta(id).catch(() => ({}));
+    if (m.status === 'rendered' && isToday && late) { await dispatch('publish', id, '', 'رفع الحلقة على يوتيوب'); toast('تمام. وقت النشر فات، فبدأت أنشرها الحين', 'ok', 5000); }
+    else toast(isToday || !(st.days || {})[today()] ? `تمام، بتنتشر الساعة ${t12(s.publish_time)}` : 'تمام، وافقت عليها. بتنتشر في دورها', 'ok', 5000);
+    clearCache(); route(true);
+  } catch (e) { toast(e.message, 'err'); if (btn) { btn.disabled = false; btn.textContent = '✓ أوافق'; } }
+}
+// the publish time was just set close to now: start today's episode at once instead of missing the day
+async function soonCheck(hhmm, core) {
+  const s = await getJSON('data/settings.json', {}, true), st = await getJSON('data/state.json', {}, true);
+  const tz = s.timezone || 'Asia/Riyadh', parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+  const [h, m] = hhmm.split(':').map(Number), left = (h * 60 + m) - (parts[0] * 60 + parts[1]);
+  if (left < -60) return;   // already past for today: tomorrow at this time
+  const tid = (st.days || {})[today()], tm = tid ? await getMeta(tid).catch(() => ({})) : {};
+  const ok = tm.approved || s.if_no_review === 'auto' || s.factory;
+  if (tm.status === 'published') return;
+  if (tm.status === 'rendered') {
+    if (ok) toast(left > 0 ? `حلقة اليوم جاهزة، وبتنتشر الساعة ${t12(hhmm)} بالضبط` : 'حلقة اليوم جاهزة، وبتنتشر خلال دقايق', 'ok', 5000);
+    else toast(`حلقة اليوم جاهزة، بس تنتظر موافقتك عشان تنتشر ${t12(hhmm)}`, '', 6000);
+    return;
+  }
+  if (tid && tm.status && tm.status !== 'failed') return;   // already being prepared
+  const est = estMin(s.default_style || 'auto', s.quality_3d, (core && core.styles) || [], st, +s.story_seconds || 60) + 3;
+  if (left > est + (+s.review_hours || 2) * 60) return;   // plenty of time: the scheduler starts it by itself
+  const msg = left > 0 ? `وقت النشر بعد ${fmtMin(left)}، وتجهيز الحلقة ياخذ تقريبًا ${fmtMin(est)}.` : 'وقت النشر فات أو قرّب.';
+  if (!await ask(`${msg} أبدأ أجهز حلقة اليوم الحين؟ ${ok ? 'وتنتشر أول ما تخلص.' : 'وبيجيك إشعار تراجعها.'}`, 'جهّزها الحين')) return;
+  try { await dispatch('prepare', today(), '', 'تجهيز حلقة اليوم', est); toast('بدأ. الوقت المتوقع ' + fmtMin(est), 'ok'); } catch (e) { toast(e.message, 'err'); }
+}
 function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
   st = st || {};
   const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : ((styles || []).find(x => x.id === sid) || {}).engine;
@@ -393,12 +429,21 @@ async function procSheet() {
   document.body.appendChild(w);
   const close = () => { w.classList.add('out'); setTimeout(() => w.remove(), 180); };
   w.onclick = e => { if (e.target === w || (e.target.dataset && e.target.dataset.k === '0')) close(); };
+  let tm = 0;
   const draw = async () => {
+    if (!document.body.contains(w)) return;
     const jobs = await runningJobs();
+    const p = pend();
+    for (const k in p) {   // just sent from this phone and GitHub hasn't listed it yet
+      const x = p[k]; if (jobs.some(j => j.act === x.action && j.id === x.id)) continue;
+      if (Date.now() - x.at < 90000) jobs.unshift({ run: 0, act: x.action, id: x.id, status: 'sending', at: new Date(x.at) });
+    }
+    if (INFLIGHT.size) for (const k of INFLIGHT) { const [a, i] = k.split(':'); if (!jobs.some(j => j.act === a && j.id === i)) jobs.unshift({ run: 0, act: a, id: i, status: 'sending', at: new Date() }); }
+    clearTimeout(tm); tm = setTimeout(draw, 5000);
     const metas = await Promise.all(jobs.map(j => j.id && /^\d{8}-/.test(j.id) ? getMeta(j.id).catch(() => ({})) : {}));
     w.querySelector('.sheet').innerHTML = `<div class="sheet-msg">العمليات الشغّالة</div>
-      ${jobs.length ? jobs.map((j, i) => `<div class="proc"><div class="grow"><b>${esc(ACT_AR[j.act])}</b><div class="mut small">${esc(metas[i].title || metas[i].topic || j.id || '')}${metas[i].title || metas[i].topic || j.id ? ' · ' : ''}${j.status === 'queued' ? 'بالانتظار' : 'شغّال من ' + fmtMin((Date.now() - j.at) / 60000)}</div></div>
-        <button class="btn sm danger" data-stop="${j.run}" data-act="${esc(j.act)}" data-id="${esc(j.id)}">أوقف</button></div>`).join('') : '<div class="mut">ما فيه شي شغّال الحين.</div>'}
+      ${jobs.length ? jobs.map((j, i) => `<div class="proc"><div class="grow"><b>${esc(ACT_AR[j.act])}</b><div class="mut small">${esc(metas[i].title || metas[i].topic || j.id || '')}${metas[i].title || metas[i].topic || j.id ? ' · ' : ''}${j.status === 'sending' ? 'وصل الطلب، GitHub يجهّزه' : j.status === 'queued' ? 'بالانتظار' : 'شغّال من ' + fmtMin((Date.now() - j.at) / 60000)}</div></div>
+        ${j.run ? `<button class="btn sm danger" data-stop="${j.run}" data-act="${esc(j.act)}" data-id="${esc(j.id)}">أوقف</button>` : '<span class="spin"></span>'}</div>`).join('') : '<div class="mut">ما فيه شي شغّال الحين.</div>'}
       <button class="btn ghost" data-k="0">إغلاق</button>`;
     w.querySelectorAll('[data-stop]').forEach(b => b.onclick = async ev => {
       ev.stopPropagation();
@@ -408,6 +453,7 @@ async function procSheet() {
         await gh(`${repo()}/actions/runs/${b.dataset.stop}/cancel`, { method: 'POST' });
         if (b.dataset.id && /^\d{8}-/.test(b.dataset.id) && HEAVY.has(b.dataset.act))
           await updJSON(metaPath(b.dataset.id), x => ({ ...x, status: 'failed', error: 'أوقفتها أنت', failed_action: b.dataset.act === 'prepare' ? 'render' : b.dataset.act }));
+        setPend(b.dataset.act + ':' + b.dataset.id, null);
         if (busy && busy.id === b.dataset.id) { busy = null; localStorage.removeItem('rukn_busy'); showBusy(); }
         toast('انوقفت', 'ok'); setTimeout(draw, 1500);
       } catch (e) { toast(String(e.message).includes('403') ? 'المفتاح يحتاج صلاحية Actions: Read and write' : e.message, 'err'); b.disabled = false; b.textContent = 'أوقف'; }
@@ -415,19 +461,38 @@ async function procSheet() {
   };
   draw();
 }
-const RECENT = {};
+// jobs this phone just sent: kept on the phone so a second tap (or a second open of the app) can't send them again
+const PEND_MS = 3 * 60000;
+function pend() { try { const p = JSON.parse(localStorage.getItem('rukn_pend') || '{}'); for (const k in p) if (Date.now() - p[k].at > PEND_MS) delete p[k]; return p; } catch (e) { return {}; } }
+function setPend(key, v) { const p = pend(); if (v) p[key] = v; else delete p[key]; localStorage.setItem('rukn_pend', JSON.stringify(p)); }
+const INFLIGHT = new Set();
+let lastBtn = null;   // the button the person just tapped, so it can show "sending" at once
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) lastBtn = { b, at: Date.now() }; }, true);
 async function dispatch(action, id = '', arg = '', label = '', expect = 0) {
   const key = action + ':' + id;   // one press = one job, even if the button is tapped twice
-  if (RECENT[key] && Date.now() - RECENT[key] < 90000) throw new Error('الطلب وصل، وشغّال عليه');
+  if (INFLIGHT.has(key)) throw new Error('جاري إرسالها… لحظة');
+  if (pend()[key]) throw new Error('الطلب وصل، وشغّال عليه. تشوفه في «العمليات»');
   if (busy && busy.action === action && busy.id === id && id && Date.now() - busy.at < (busy.expect || EXPECT[action] || 6) * 60000 * 2) throw new Error('شغّال عليها الحين، انتظر الإشعار');
-  if (HEAVY.has(action)) {   // ask GitHub too: the same job may have been started from another phone or a minute ago
-    const jobs = await runningJobs().catch(() => []);
-    const same = jobs.find(j => j.act === action && j.id === id) || (id && jobs.find(j => j.id === id && HEAVY.has(j.act)));
-    if (same) throw new Error(`فيه «${ACT_AR[same.act]}» شغّال على هذي الحلقة الحين. انتظره، أو أوقفه من «العمليات».`);
+  INFLIGHT.add(key);
+  const btn = lastBtn && Date.now() - lastBtn.at < 1500 && document.contains(lastBtn.b) ? lastBtn.b : null, old = btn && btn.innerHTML;
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> جاري الإرسال…'; }
+  const prev = busy, prevProg = prog;   // show it straight away; GitHub takes a few seconds to list it
+  busyHidden = false; prog = { pct: 0, stage: 'جاري الإرسال…' }; busy = { action, id, label: label || action, at: Date.now(), expect: expect || 0 }; showBusy();
+  try {
+    if (HEAVY.has(action)) {   // ask GitHub too: the same job may have been started from another phone or a minute ago
+      const jobs = await runningJobs().catch(() => []);
+      const same = jobs.find(j => j.act === action && j.id === id) || (id && jobs.find(j => j.id === id && HEAVY.has(j.act)));
+      if (same) throw new Error(`فيه «${ACT_AR[same.act]}» شغّال على هذي الحلقة الحين. انتظره، أو أوقفه من «العمليات».`);
+    }
+    await gh(`${repo()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id, arg } }) });
+    setPend(key, { action, id, label: label || action, at: Date.now() });
+  } catch (e) {
+    busy = prev; prog = prevProg; showBusy(); throw e;
+  } finally {
+    INFLIGHT.delete(key);
+    if (btn && document.contains(btn)) { btn.disabled = false; btn.innerHTML = old; }
   }
-  RECENT[key] = Date.now();
-  await gh(`${repo()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id, arg } }) });
-  busyHidden = false; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = { action, id, label: label || action, at: Date.now(), expect: expect || 0 }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
+  busy.at = Date.now(); prog = { pct: 0, stage: 'وصل الطلب · بانتظار دوره' }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
   showBusy(); pollBusy();
 }
 // expected minutes per job, used for a smooth progress estimate between real step updates
@@ -476,6 +541,7 @@ async function pollBusy() {
     const done = busy.label;
     if (run && run.status !== 'completed') await readSteps(run); else if (!run) prog.stage = 'بانتظار دوره';
     if (run && run.status === 'completed') {
+      setPend(busy.action + ':' + busy.id, null);
       const ok = run.conclusion === 'success'; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = null; localStorage.removeItem('rukn_busy'); showBusy();
       Object.keys(blobs).forEach(k => delete blobs[k]); clearCache();
       if (ok) celebrate();
@@ -840,8 +906,9 @@ async function vQueue() {
     ${q.items.length <= (s.alert_threshold || 2) ? `<div class="banner">باقي ${num(q.items.length)} مقاطع. بنذكّرك لما توصل ${num(s.alert_threshold || 2)}.</div>` : ''}
     <div class="seg"><button data-o="seq" class="${s.order !== 'random' ? 'on' : ''}">بالترتيب</button><button data-o="random" class="${s.order === 'random' ? 'on' : ''}">عشوائي</button></div>
     ${metas.map((m, i) => `<div class="card"><div class="row"><span class="chip n">${num(i + 1)}</span><div class="grow"><div>${esc(m.title || m.topic || 'مقطع ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</div>
-      <div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}${m.duration ? ' · ' + fmtT(m.duration) : ''}${m.flagged ? ` · ${num(m.flagged)} أسطر تحتاج نظرة` : ''}</div></div>${chip(m.status)}</div>
+      <div class="mut small">${esc(m.source_name || (m.generated ? 'قصة من Claude' : ''))}${m.duration ? ' · ' + fmtT(m.duration) : ''}${m.flagged ? ` · ${num(m.flagged)} أسطر تحتاج نظرة` : ''}</div></div>${chip(m.status === 'rendered' && (m.approved || s.if_no_review === 'auto' || s.factory) ? 'approved' : m.status)}</div>
       ${m.status === 'failed' ? `<div class="banner bad small">${esc(errAr(m.error))}</div>` : ''}
+      ${m.status === 'rendered' && !m.approved && s.if_no_review !== 'auto' && !s.factory ? `<button class="btn pri" data-ok="${m.id}">✓ أوافق</button>` : ''}
       ${['new', 'failed', 'ready', 'writing'].includes(m.status) ? `<button class="btn pri" data-go="${m.id}">${m.status === 'failed' ? '↻ حاول مرة ثانية' : '✦ جهّزها الحين'}</button>` : ''}
       <div class="btns"><a class="btn sm" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${m.id}">افتح</a><button class="btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''}>لفوق</button><button class="btn sm ghost" data-del="${m.id}">احذف</button></div></div>`).join('') || `<div class="empty">${ART}<b>القائمة فاضية</b><br>أضف مقاطع عشان يكون عندك حلقات كل يوم</div>`}
     <h2>أفكار بدون صوت</h2><div class="mut">Claude يكتب القصة ويطلّع لها صوت راوي، وتراجعها قبل النشر</div>
@@ -850,6 +917,7 @@ async function vQueue() {
     ${sw('auto', s.auto_topics, 'لو خلصت القائمة، Claude يختار موضوع من عنده', esc(s.auto_topic_theme || ''))}`, 'queue');
   $$('[data-o]').forEach(b => b.onclick = async () => { $$('[data-o]').forEach(x => x.classList.remove('on')); b.classList.add('on'); await updJSON('data/settings.json', x => { x.order = b.dataset.o; return x; }); });
   $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; await updJSON('data/queue.json', x => { const a = x.items; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return x; }); route(); });
+  $$('[data-ok]').forEach(b => b.onclick = () => approveEp(b.dataset.ok, b));
   $$('[data-del]').forEach(b => b.onclick = async () => { if (!await ask('تحذف المقطع من القائمة؟', 'احذف', true)) return; await updJSON('data/queue.json', x => { x.items = x.items.filter(y => y !== b.dataset.del); return x; }); route(); });
   const byId = Object.fromEntries(metas.map(m => [m.id, m]));
   $$('[data-go]').forEach(b => b.onclick = async () => {
@@ -970,7 +1038,8 @@ async function vSettings() {
     <h2 class="mut">الجدول والمراجعة</h2>
     <div class="card"><label class="l" for="pt">وقت النشر اليومي</label><input type="hidden" data-time id="pt" value="${esc(s.publish_time || '18:00')}">
       <label class="l" for="rh">مهلة المراجعة قبل النشر (ساعات)</label><input type="number" id="rh" min="1" max="12" value="${esc(s.review_hours || 2)}">
-      <span class="l">لو ما راجعت الحلقة</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">ينتظرني</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">ينشر لحاله</button></div></div>
+      <span class="l">النشر</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">بعد موافقتي</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">تلقائي بدون موافقة</button></div>
+      <div class="mut small" id="nrHint">${s.if_no_review === 'auto' ? 'تنتشر الحلقة في وقتها لحالها. يجيك إشعار لما تجهز، وتقدر تعدّلها قبل الوقت.' : 'يجيك إشعار فيه زر «أوافق». تضغطه وتنتشر في وقتها.'}</div></div>
     ${sw('fac', !!s.factory, 'وضع المصنع', 'تلصق المقاطع بس: يتفرّغ ويترسم على طول، وينشر في وقته بدون مراجعة')}
     ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ (ما يشتغل مع وضع المصنع)')}
     <div class="card"><label class="l" for="al">نبّهني لما يبقى في القائمة (عدد المقاطع)</label><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}"></div>
@@ -1034,9 +1103,13 @@ async function vSettings() {
     <div class="card"><div class="mut">المستودع: ${esc(cfg.owner)}/${esc(cfg.repo)}</div>
       ${cfg.ntfy ? `<a class="btn" href="https://ntfy.sh/${encodeURIComponent(cfg.ntfy)}" target="_blank">افتح الإشعارات في ntfy</a>` : ''}
       <a class="btn ghost" href="https://github.com/${esc(cfg.owner)}/${esc(cfg.repo)}/actions" target="_blank">سجل التشغيل في GitHub</a>
-      <button class="btn ghost" id="out">غيّر بيانات الاتصال</button></div>`, 'settings');
+      <button class="btn ghost" id="conn">غيّر بيانات الاتصال</button></div>`, 'settings');
   let nr = s.if_no_review || 'wait', pv = prov;
-  $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr; });
+  $$('[data-nr]').forEach(b => b.onclick = async () => {
+    $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr;
+    $('#nrHint').textContent = nr === 'auto' ? 'تنتشر الحلقة في وقتها لحالها. يجيك إشعار لما تجهز، وتقدر تعدّلها قبل الوقت.' : 'يجيك إشعار فيه زر «أوافق». تضغطه وتنتشر في وقتها.';
+    try { await updJSON('data/settings.json', x => Object.assign(x, { if_no_review: nr })); toast(nr === 'auto' ? 'صار ينشر تلقائي' : 'صار ينتظر موافقتك', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  });
   $('#procS').onclick = procSheet;
   if (VIEWER()) {   // viewers keep only their account card and the look of the app
     const main = $('main'); let keep = false;
@@ -1115,8 +1188,9 @@ async function vSettings() {
       claude_model: pv === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-haiku-5-5', auto_topic_theme: $('#th').value.trim(), tts_voice: $('#vo').value,
       brand: $('#br').value.trim() || 'ركن هادئ', default_tags: $('#tg').value.split(/[،,]/).map(t => t.trim()).filter(Boolean), subscribe_line: $('#sub').classList.contains('on') }));
     toast('انحفظت');
+    soonCheck($('#pt').value || '18:00', core).catch(() => {});
   };
-  $('#out').onclick = () => { location.hash = '#setup'; };
+  $('#conn').onclick = () => { location.hash = '#setup'; };
 }
 
 async function usersBox() {
@@ -1190,8 +1264,9 @@ function vLogin(users) {
     if (!u || !pw) return toast('اكتب اسم المستخدم وكلمة المرور');
     b.disabled = true; b.innerHTML = '<span class="spin"></span>';
     try {
-      const j = users || await usersFile(true); const rec = j && (j.users || []).find(x => x.u.toLowerCase() === u.toLowerCase());
-      const tok = rec && await unlock(rec, pw).catch(() => null);
+      const find = j => j && (j.users || []).find(x => x.u.toLowerCase() === u.toLowerCase());
+      let j = users, rec = find(j), tok = rec && await unlock(rec, pw).catch(() => null);
+      if (!tok) { j = await usersFile(true); rec = find(j); tok = rec && await unlock(rec, pw).catch(() => null); }   // the saved list may be old
       if (!tok) throw new Error('اسم المستخدم أو كلمة المرور غلط');
       if (rec.off) throw new Error('حسابك موقوف. كلّم المدير');
       cfg = { ...cfg, owner: j.owner, repo: j.repo, appRepo: j.appRepo || 'rukn-app', token: tok }; localStorage.setItem('rukn_cfg', JSON.stringify(cfg));
@@ -1247,6 +1322,7 @@ async function route(silent) {
   document.body.classList.toggle('viewer', VIEWER());
   if (silent) { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; if ($('video') && !$('video').paused) return; }
   const ix = h.indexOf('='); const k = ix < 0 ? h : h.slice(0, ix); const rest = ix < 0 ? '' : h.slice(ix + 1);
+  if (k === 'approve' && rest) { history.replaceState(null, '', '#home'); approveEp(rest); return route(); }
   SILENT = !!silent; const sy = window.scrollY;
   const lt = silent ? 0 : setTimeout(loading, 160);
   try {
