@@ -11,6 +11,18 @@
    "iv": "caagTdLCTulBX0/4",
    "tok": "oeBMNgrQ4+lRahsovuN4jWwbZekTsHE4MRVe0+pfREM1NeYBD9BDOdj5vYf2XilcQ5qKoLvtpXPKL/6BUibygcL12lpBCebb7TPnquQJ77yseo+M4EQRrEJ9ALaO4dJtxMCLorfesrM1ck5JEQ==",
    "at": "2026-12-15T12:48:15.949Z"
+  },
+  {
+   "u": "Admin",
+   "role": "admin",
+   "salt": "89AEI/AcLUJmYNFa8MpeWQ==",
+   "ver": "Ial2pmTDO+UU2lXc1F4Za/U1sADzPIgFuQmVKi1VrVY=",
+   "iv": "sFVw6VjhOMuwqNgt",
+   "tok": "gNSX8Acf+aBsw+wJ9W7XSaS4srpgCSbzsoC+ogdP4aqjVUTvcbBXiJvIoqNk57yLqWRmorUAcyQPnGZyWarkWU8Cc5B05yPxEuKN/rewMDrxfnwEpgJJmkw3rv5dondlACWHe0iL2zdjE0LiFQ==",
+   "pw": "JOFPHm5vQPFpjI/aFior+66P2QMussQY0w==",
+   "piv": "nBqhIT99JRWS3nUL",
+   "at": "2026-12-15T13:14:41.854Z",
+   "owner": true
   }
  ]
 }
