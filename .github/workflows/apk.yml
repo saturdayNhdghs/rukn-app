@@ -16,6 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-v1
       - uses: subosito/flutter-action@v2
         with: { flutter-version: '3.24.5', channel: stable, cache: true }
       - name: Create Android project
@@ -34,7 +40,12 @@ jobs:
         run: |
           flutter pub get
           dart run flutter_launcher_icons
-          flutter build apk --build-number=${{ github.run_number }} --release --dart-define=APP_URL=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          # Maven sometimes answers "429 Too Many Requests": wait and try again
+          for i in 1 2 3 4; do
+            flutter build apk --build-number=${{ github.run_number }} --release --dart-define=APP_URL=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/ && break
+            [ $i = 4 ] && exit 1
+            echo "build failed, retrying in $((i*90))s"; sleep $((i*90))
+          done
           mkdir -p ../out && cp build/app/outputs/flutter-apk/app-release.apk ../out/rukn-hadi.apk
       - uses: softprops/action-gh-release@v2
         with:
