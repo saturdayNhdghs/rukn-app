@@ -427,6 +427,7 @@ async function soonCheck(hhmm, core) {
 function estMin(sid, q, styles, st, lenSec = 60) {   // learned from past runs (state.json), scaled by length and quality
   st = st || {};
   const eng = (sid || '').startsWith('hybrid') ? 'hybrid' : (sid || '').startsWith('cine_') ? 'cine' : ((styles || []).find(x => x.id === sid) || {}).engine;
+  if (eng === 'toon3d' || sid === 'toon3d') return Math.round((st.render_min_toon || 24) * Math.max(0.6, lenSec / 60)) + 3;
   if (eng === 'aiworld' || (sid || '').startsWith('ai')) return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 4;
   if (eng === 'cine') return Math.round(12 * Math.max(0.7, lenSec / 60));   // waiting for the picture engine, plus our editor
   if (eng === 'hybrid') return Math.round((st.render_min_2d || 6) * Math.max(0.6, lenSec / 60)) + 12;   // a few 3D backgrounds
@@ -637,6 +638,9 @@ const BUILT = [
   { id: 'city3d_night', name: 'مدينة بالليل', tag: '3D', desc: 'أنوار الشوارع والمحلات والنوافذ' },
   { id: 'badia3d', name: 'بادية 3D', tag: '3D', desc: 'صحراء وغروب ذهبي وخطوط كرتونية' },
   { id: 'classic2d', name: 'كرتون كلاسيكي', tag: '2D', desc: 'الرسم الأساسي، الأسرع' }].map(x => ({ ...x, status: 'ready', builtin: true }));
+// flat cartoon cards in an inked 3D storybook world (free, drawn on GitHub)
+const TOON = [
+  { id: 'toon3d', name: '★ كرتون 3D حكايات', desc: 'شخصيات كرتون مسطحة تمثّل داخل عالم ثلاثي الأبعاد بخطوط حبر وكاميرا سينمائية تتحرك، مجاني', rec: true }].map(x => ({ ...x, status: 'ready', builtin: true, engine: 'toon3d' }));
 // AI-painted worlds with our own animated characters on top (recommended)
 const AIW = [
   { id: 'ai3d', name: '✦ عالم AI ثلاثي الأبعاد', desc: 'شخصياتنا المتحركة في عوالم 3D يرسمها الذكاء الاصطناعي، حوالي ٣٠ هللة للحلقة', rec: true },
@@ -655,8 +659,8 @@ async function loadCore() {
   const [s, q, st, mine] = await Promise.all([getJSON('data/settings.json', {}), getJSON('data/queue.json', { items: [], ideas: [] }),
     getJSON('data/state.json', {}), getJSON('data/styles.json', [])]);
   window.SETTINGS = s; window.STATE = st; q.items = q.items || []; q.ideas = q.ideas || [];
-  const ids = new Set(BUILT.concat(AIW, CINE).map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
-  return { s, q, st, styles: AIW.concat(BUILT, CINE, own), own };
+  const ids = new Set(BUILT.concat(TOON, AIW, CINE).map(x => x.id)); const own = (Array.isArray(mine) ? mine : []).filter(x => !ids.has(x.id));
+  return { s, q, st, styles: TOON.concat(AIW, BUILT, CINE, own), own };
 }
 const metaPath = id => `data/episodes/${id}/meta.json`;
 const getMeta = id => getJSON(metaPath(id), { id });
@@ -1071,6 +1075,10 @@ async function vStyles() {
   let file = null;
   const LINE = ['بدون خطوط', 'خطوط رفيعة', 'خطوط متوسطة', 'خطوط سميكة'];
   page(`<h1>مكتبة الستايلات</h1>
+    <h2 class="mut">كرتون 3D حكايات ★ جديد</h2>
+    <div class="grid2">${TOON.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><img src="styles/${x.id}.jpg" alt="" style="width:100%;height:190px;object-fit:cover;display:block"><span class="tag3">3D</span><span class="tag3 tagrec">مجاني</span></div>
+      <div class="stc"><b>${esc(x.name.replace('★ ', ''))}</b><div class="mut small">${esc(x.desc)}</div>
+      <div class="btns"><button class="btn sm ${s.default_style === x.id ? 'pri' : ''}" data-def="${x.id}">${s.default_style === x.id ? '✓ الافتراضي' : 'خلّه الافتراضي'}</button></div></div></div>`).join('')}</div>
     <h2 class="mut">عوالم الذكاء الاصطناعي ✦ مع شخصياتنا المتحركة</h2>
     <div class="mut small">الذكاء الاصطناعي يرسم الأماكن بس، وشخصياتنا تتكلم وتتحرك وتتغير تعابيرها فوقها. كل مكان مختلف ينرسم مرة وحدة.</div>
     <div class="grid2">${AIW.map(x => `<div class="card" style="padding:0;overflow:hidden;gap:0"><div style="position:relative"><div class="ph-cine">${x.id === 'ai3d' ? '◆' : '✎'}</div><span class="tag3">AI</span><span class="tag3 tagrec">مقترح</span></div>
