@@ -209,3 +209,26 @@ nav.tabs a{font-size:var(--fs-xs);font-weight:var(--w-b)}
 .art .steam path{animation:steam 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:bottom}
 .art .steam path:nth-child(2){animation-delay:.5s}.art .steam path:nth-child(3){animation-delay:1s}
 @keyframes steam{0%{opacity:0;transform:translateY(6px) scaleY(.8)}40%{opacity:1}100%{opacity:0;transform:translateY(-8px) scaleY(1.1)}}
+
+.procbtn{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--tx2);font:inherit;font-size:var(--fs-xs);font-weight:var(--w-b);margin-bottom:calc(-1 * var(--sp3))}
+.procbtn .dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.procbtn.live{color:var(--tx);border-color:var(--acc)}.procbtn.live .dot{background:var(--acc);animation:breathe 1.2s ease-in-out infinite}
+.proc{display:flex;align-items:center;gap:var(--sp2);padding:var(--sp2) 0;border-bottom:1px solid var(--line)}
+.proc b{font-size:var(--fs-md);font-weight:var(--w-b)}
+.busy .grow{cursor:pointer}
+
+.field{display:flex;align-items:center;gap:10px;width:100%;height:48px;padding:0 14px;border-radius:var(--rad-s);border:1px solid var(--line2);background:var(--s2);color:var(--tx);font:inherit;font-size:var(--fs-md);text-align:start}
+.field .chev{width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translateY(-3px);flex:none}
+.opts{display:flex;flex-direction:column;max-height:52vh;overflow:auto;margin:0 -6px}
+.opts button{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--tx);font:inherit;font-size:var(--fs-md);text-align:start}
+.opts button.on{background:var(--chipbg);color:var(--chiptx);font-weight:var(--w-b)}
+.opts .tick{width:16px;height:9px;border-left:2.5px solid transparent;border-bottom:2.5px solid transparent;transform:rotate(-45deg) translateY(-3px);flex:none}
+.opts .on .tick{border-color:var(--acc)}
+.tp{display:flex;flex-direction:column;gap:10px}
+.grid6{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.grid6 button{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--s2);color:var(--tx);font:inherit;font-size:var(--fs-md);font-weight:var(--w-b);font-variant-numeric:tabular-nums}
+.grid6 button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.tp-now{text-align:center;font-size:var(--fs-xl);font-weight:var(--w-x);font-variant-numeric:tabular-nums;color:var(--tx)}
+
+.stat{align-items:center;text-align:center;justify-content:center}
+.stat b{white-space:nowrap}

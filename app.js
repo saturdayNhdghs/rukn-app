@@ -299,7 +299,7 @@ function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 
   return new Promise(res => {
     let sty = cur.style || s.default_style || 'auto', q = cur.q3d || s.quality_3d || 'high', len = +(cur.length || s.story_seconds || 60), pace = cur.pace || s.tts_pace || 'normal';
     const w = document.createElement('div'); w.className = 'sheet-bg';
-    const opts = [['auto', 'تلقائي']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : x.engine === 'hybrid' ? ' · 2D+3D' : '')]));
+    const opts = [['auto', 'تلقائي']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.builtin ? '' : x.engine === '3d' ? ' (3D)' : x.engine === 'hybrid' ? ' (عالم 3D)' : '')]));
     const draw = () => {
       const three = is3d(sty, styles);
       w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-msg" style="text-align:start">${esc(title)}</div>
@@ -324,11 +324,52 @@ function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 
     draw(); document.body.appendChild(w);
   });
 }
+const ACT_AR = { process: 'تفريغ مقطع', topic: 'كتابة قصة ورسمها', prepare: 'تجهيز حلقة اليوم', render: 'رسم حلقة', replan: 'رسم حلقة من جديد',
+  edit: 'تعديل حلقة', remix: 'تعديل الصوت', publish: 'رفع على يوتيوب', style: 'تحليل ستايل', remind: 'تذكير', alert: 'تنبيه', tick: 'فحص الجدول' };
+const HEAVY = new Set(['process', 'topic', 'render', 'replan', 'edit', 'remix', 'publish', 'prepare']);
+async function runningJobs() {   // what GitHub is doing right now (title is "action id", set in rukn.yml)
+  const [a, b] = await Promise.all(['in_progress', 'queued'].map(st => gh(`${repo()}/actions/runs?status=${st}&per_page=20`).catch(() => ({ workflow_runs: [] }))));
+  return [...(a.workflow_runs || []), ...(b.workflow_runs || [])].map(r => { const [act, id] = String(r.display_title || '').split(' ');
+    return { run: r.id, act: ACT_AR[act] ? act : 'tick', id: ACT_AR[act] ? (id || '') : '', status: r.status, at: new Date(r.run_started_at || r.created_at) }; });
+}
+async function procSheet() {
+  const w = document.createElement('div'); w.className = 'sheet-bg';
+  w.innerHTML = '<div class="sheet"><div class="sheet-msg">العمليات الشغّالة</div><div class="mut"><span class="spin"></span> أشوف…</div></div>';
+  document.body.appendChild(w);
+  const close = () => { w.classList.add('out'); setTimeout(() => w.remove(), 180); };
+  w.onclick = e => { if (e.target === w || (e.target.dataset && e.target.dataset.k === '0')) close(); };
+  const draw = async () => {
+    const jobs = await runningJobs();
+    const metas = await Promise.all(jobs.map(j => j.id && /^\d{8}-/.test(j.id) ? getMeta(j.id).catch(() => ({})) : {}));
+    w.querySelector('.sheet').innerHTML = `<div class="sheet-msg">العمليات الشغّالة</div>
+      ${jobs.length ? jobs.map((j, i) => `<div class="proc"><div class="grow"><b>${esc(ACT_AR[j.act])}</b><div class="mut small">${esc(metas[i].title || metas[i].topic || j.id || '')}${metas[i].title || metas[i].topic || j.id ? ' · ' : ''}${j.status === 'queued' ? 'بالانتظار' : 'شغّال من ' + fmtMin((Date.now() - j.at) / 60000)}</div></div>
+        <button class="btn sm danger" data-stop="${j.run}" data-act="${esc(j.act)}" data-id="${esc(j.id)}">أوقف</button></div>`).join('') : '<div class="mut">ما فيه شي شغّال الحين.</div>'}
+      <button class="btn ghost" data-k="0">إغلاق</button>`;
+    w.querySelectorAll('[data-stop]').forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      if (!await ask('توقف «' + ACT_AR[b.dataset.act] + '»؟ الشغل اللي سواه بيروح.', 'أوقف', true)) return;
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try {
+        await gh(`${repo()}/actions/runs/${b.dataset.stop}/cancel`, { method: 'POST' });
+        if (b.dataset.id && /^\d{8}-/.test(b.dataset.id) && HEAVY.has(b.dataset.act))
+          await updJSON(metaPath(b.dataset.id), x => ({ ...x, status: 'failed', error: 'أوقفتها أنت', failed_action: b.dataset.act === 'prepare' ? 'render' : b.dataset.act }));
+        if (busy && busy.id === b.dataset.id) { busy = null; localStorage.removeItem('rukn_busy'); showBusy(); }
+        toast('انوقفت', 'ok'); setTimeout(draw, 1500);
+      } catch (e) { toast(String(e.message).includes('403') ? 'المفتاح يحتاج صلاحية Actions: Read and write' : e.message, 'err'); b.disabled = false; b.textContent = 'أوقف'; }
+    });
+  };
+  draw();
+}
 const RECENT = {};
 async function dispatch(action, id = '', arg = '', label = '', expect = 0) {
   const key = action + ':' + id;   // one press = one job, even if the button is tapped twice
   if (RECENT[key] && Date.now() - RECENT[key] < 90000) throw new Error('الطلب وصل، وشغّال عليه');
   if (busy && busy.action === action && busy.id === id && id && Date.now() - busy.at < (busy.expect || EXPECT[action] || 6) * 60000 * 2) throw new Error('شغّال عليها الحين، انتظر الإشعار');
+  if (HEAVY.has(action)) {   // ask GitHub too: the same job may have been started from another phone or a minute ago
+    const jobs = await runningJobs().catch(() => []);
+    const same = jobs.find(j => j.act === action && j.id === id) || (id && jobs.find(j => j.id === id && HEAVY.has(j.act)));
+    if (same) throw new Error(`فيه «${ACT_AR[same.act]}» شغّال على هذي الحلقة الحين. انتظره، أو أوقفه من «العمليات».`);
+  }
   RECENT[key] = Date.now();
   await gh(`${repo()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id, arg } }) });
   busyHidden = false; prog = { pct: 0, stage: 'بانتظار دوره' }; busy = { action, id, label: label || action, at: Date.now(), expect: expect || 0 }; localStorage.setItem('rukn_busy', JSON.stringify(busy));
@@ -344,6 +385,7 @@ function showBusy() {
   if (!busy || busyHidden) { if (el) el.remove(); return; }
   const host = $('main'); if (!host) return;
   if (!el || el.parentNode !== host) { if (el) el.remove(); el = document.createElement('div'); el.className = 'busy'; el.innerHTML = '<span class="spin"></span><span class="grow"><b class="t"></b><br><small class="s"></small><div class="bar"><i></i></div></span><span class="pct"></span><button class="x" aria-label="إخفاء">✕</button>'; host.prepend(el);
+    el.querySelector('.grow').onclick = procSheet;
     el.querySelector('.x').onclick = () => { busyHidden = true; el.remove(); toast('أخفيت الشريط، وبيجيك إشعار لما يخلص'); }; }
   const mins = (Date.now() - busy.at) / 60000, exp = busy.expect || EXPECT[busy.action] || 4;
   const timePct = Math.min(92, 100 * (1 - Math.exp(-1.6 * mins / exp)));
@@ -445,7 +487,62 @@ function paint(html, tab, foot) {
     tab ? `<nav class="tabs">${[['home', 'الرئيسية', ICON.home], ['queue', 'القائمة', ICON.list], ['styles', 'الستايلات', ICON.pal], ['settings', 'الإعدادات', ICON.set]]
       .map(([h, t, i]) => `<a href="#${h}" class="${h === tab ? 'on' : ''}"><i class="ic">${i}</i>${t}</a>`).join('')}</nav>` : '');
   if (!SILENT) window.scrollTo(0, 0); else $('main').classList.add('noanim');
+  enhancePickers();
   showBusy();
+}
+// the phone's own pickers look dated (and the time one crashes inside the app): use our own sheets instead
+function sheet(title, inner, onReady) {
+  const w = document.createElement('div'); w.className = 'sheet-bg';
+  w.innerHTML = `<div class="sheet"><div class="sheet-msg">${esc(title)}</div>${inner}</div>`;
+  const close = () => { w.classList.add('out'); setTimeout(() => w.remove(), 180); };
+  w.onclick = e => { if (e.target === w || (e.target.closest && e.target.closest('[data-close]'))) close(); };
+  document.body.appendChild(w); onReady && onReady(w, close); return close;
+}
+const t12 = (hhmm, short = false) => { const [h, m] = String(hhmm || '18:00').split(':').map(Number); const ap = h < 12 ? (short ? 'ص' : 'صباحًا') : (short ? 'م' : 'مساءً');
+  return `${arD(h % 12 || 12)}:${arD(String(m || 0).padStart(2, '0'))} ${ap}`; };
+const arD = s => String(s).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+function enhancePickers() {
+  for (const sel of $$('select:not([data-x])')) {
+    sel.dataset.x = '1'; sel.style.display = 'none';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'field';
+    const label = () => { const o = sel.options[sel.selectedIndex]; b.innerHTML = `<span class="grow">${esc(o ? o.text : '')}</span><i class="chev"></i>`; };
+    label(); sel.after(b);
+    b.onclick = () => {
+      const title = (document.querySelector(`label[for="${sel.id}"]`) || {}).textContent || 'اختر';
+      sheet(title, `<div class="opts">${[...sel.options].map(o => `<button type="button" data-v="${esc(o.value)}" class="${o.value === sel.value ? 'on' : ''}"><span class="grow">${esc(o.text)}</span><i class="tick"></i></button>`).join('')}</div>
+        <button class="btn ghost" data-close>إلغاء</button>`, (w, close) => {
+        w.querySelectorAll('[data-v]').forEach(x => x.onclick = () => { sel.value = x.dataset.v; label(); sel.dispatchEvent(new Event('change')); close(); });
+        const on = w.querySelector('.opts .on'); if (on) on.scrollIntoView({ block: 'center' });
+      });
+    };
+  }
+  for (const inp of $$('input[data-time]:not([data-x])')) {
+    inp.dataset.x = '1';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'field';
+    const show = () => { const [h, m] = (inp.value || '18:00').split(':').map(Number); const h12 = h % 12 || 12;
+      b.innerHTML = `<span class="grow">${arD(h12)}:${arD(String(m).padStart(2, '0'))} ${h < 12 ? 'الصبح' : h < 16 ? 'الظهر' : h < 18 ? 'العصر' : 'المساء'}</span><i class="chev"></i>`; };
+    show(); inp.after(b);
+    b.onclick = () => {
+      let [h, m] = (inp.value || '18:00').split(':').map(Number); let pm = h >= 12; let h12 = h % 12 || 12;
+      sheet('وقت النشر', `<div class="tp"><div class="l">الساعة</div><div class="grid6">${[...Array(12)].map((_, i) => `<button data-h="${i + 1}">${num(i + 1)}</button>`).join('')}</div>
+        <div class="l">الدقيقة</div><div class="grid6">${[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map(x => `<button data-m="${x}">${arD(String(x).padStart(2, '0'))}</button>`).join('')}</div>
+        <div class="seg"><button data-ap="am">صباحًا</button><button data-ap="pm">مساءً</button></div><div class="tp-now"></div></div>
+        <div class="btns"><button class="btn pri" data-ok>اعتمد</button><button class="btn ghost" data-close>إلغاء</button></div>`, (w, close) => {
+        const draw = () => {
+          w.querySelectorAll('[data-h]').forEach(x => x.classList.toggle('on', +x.dataset.h === h12));
+          w.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', +x.dataset.m === m - m % 5));
+          w.querySelectorAll('[data-ap]').forEach(x => x.classList.toggle('on', (x.dataset.ap === 'pm') === pm));
+          w.querySelector('.tp-now').textContent = `${arD(h12)}:${arD(String(m).padStart(2, '0'))} ${pm ? 'مساءً' : 'صباحًا'}`;
+        };
+        w.querySelectorAll('[data-h]').forEach(x => x.onclick = () => { h12 = +x.dataset.h; draw(); });
+        w.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { m = +x.dataset.m; draw(); });
+        w.querySelectorAll('[data-ap]').forEach(x => x.onclick = () => { pm = x.dataset.ap === 'pm'; draw(); });
+        w.querySelector('[data-ok]').onclick = () => { const H = (h12 % 12) + (pm ? 12 : 0);
+          inp.value = `${String(H).padStart(2, '0')}:${String(m).padStart(2, '0')}`; show(); inp.dispatchEvent(new Event('change')); close(); };
+        draw();
+      });
+    };
+  }
 }
 const topBar = (title, back = '#home', extra = '') => `<div class="top"><a class="back" href="${back}" aria-label="رجوع">${ICON.back}</a><h1 class="grow page-t">${title}</h1>${extra}</div>`;
 const sw = (id, on, label, sub = '') => `<div class="card"><div class="row"><div class="grow"><div>${label}</div>${sub ? `<div class="mut small">${sub}</div>` : ''}</div><button class="sw ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}"></button></div></div>`;
@@ -468,24 +565,24 @@ async function vHome() {
       <div class="grow" style="display:flex;flex-direction:column;gap:6px"><b class="t-title">${esc(tm.title || 'بدون عنوان')}</b>
       ${tm.source_name ? `<span class="mut">المصدر: ${esc(tm.source_name)}</span>` : ''}
       ${tm.video_duration ? `<span class="mut">المدة: ${fmtT(tm.video_duration)}</span>` : ''}
-      ${tm.status === 'rendered' && !tm.approved ? `<span class="mut" style="color:var(--warn);margin-top:auto">${s.if_no_review === 'auto' ? `ينشر تلقائي ${esc(s.publish_time)} لو ما راجعت` : 'ينتظر موافقتك قبل النشر'}</span>` : ''}
-      ${tm.approved && tm.status === 'rendered' ? `<span class="mut" style="color:var(--acc2);margin-top:auto">موافَق عليها، تنتشر ${esc(s.publish_time)}</span>` : ''}
+      ${tm.status === 'rendered' && !tm.approved ? `<span class="mut" style="color:var(--warn);margin-top:auto">${s.if_no_review === 'auto' ? `ينشر تلقائي ${t12(s.publish_time)} لو ما راجعت` : 'ينتظر موافقتك قبل النشر'}</span>` : ''}
+      ${tm.approved && tm.status === 'rendered' ? `<span class="mut" style="color:var(--acc2);margin-top:auto">موافَق عليها، تنتشر ${t12(s.publish_time)}</span>` : ''}
       ${tm.status === 'published' && tm.youtube_id ? `<a href="https://youtube.com/shorts/${esc(tm.youtube_id)}" target="_blank" style="margin-top:auto">افتحها في يوتيوب</a>` : ''}
       ${tm.status === 'failed' ? `<span class="mut" style="color:var(--warn)">${esc(tm.error || '')}</span>` : ''}</div></div>
       <div class="btns"><a class="btn pri" href="${go}">راجع الحلقة</a>${tm.status === 'rendered' ? `<a class="btn" href="#publish=${tid}">النشر</a>` : ''}</div></div>`;
   } else {
-    todayHtml = `<div class="card"><b>حلقة اليوم</b><div class="mut">تتجهّز تلقائي الساعة ${esc(s.publish_time || '18:00')} ناقص ${num(s.review_hours || 2)} ساعة، وبيجيك إشعار.</div>
+    todayHtml = `<div class="card"><b>حلقة اليوم</b><div class="mut">تنتشر الساعة ${t12(s.publish_time)}، وتتجهّز قبلها بـ${num(s.review_hours || 2)} ساعة، وبيجيك إشعار.</div>
       <button class="btn ghost" id="prepNow">جهّز حلقة اليوم الحين</button></div>`;
   }
   const dirs2 = (await ghCached(`${repo()}/contents/data/episodes?ref=main`) || []).filter(d => d.type === 'dir').map(d => d.name).sort().reverse().filter(d => d !== tid).slice(0, 12);
   const recent = (await Promise.all(dirs2.map(getMeta))).filter(m => !m.deleted).slice(0, 8);
   document.title = appName();
-  page(`<div class="hero"><div class="grow"><div class="hi">${greet()}</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${heroArt()}</div>
+  page(`<button class="procbtn" id="procBtn" aria-label="العمليات"><span class="dot"></span>العمليات</button><div class="hero"><div class="grow"><div class="hi">${greet()}</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${heroArt()}</div>
     ${todayHtml}
     ${left <= (s.alert_threshold || 2) ? `<a class="banner" href="#add">${ICON.warn}<span class="grow">القائمة قربت تخلص: باقي ${num(left)} مقاطع</span><b>أضف</b></a>` : ''}
     <div class="grid3"><div class="stat"><b>${num(left)}</b><span class="mut small">في القائمة</span></div>
       <div class="stat"><b>${num(q.ideas.length)}</b><span class="mut small">أفكار</span></div>
-      <div class="stat"><b>${esc(s.publish_time || '18:00')}</b><span class="mut small">وقت النشر</span></div></div>
+      <div class="stat"><b>${t12(s.publish_time, true)}</b><span class="mut small">وقت النشر</span></div></div>
     <h2>آخر الحلقات</h2>
     <div class="eplist">${recent.map(m => `<div class="ep" data-ep="${esc(m.id)}"><a class="epth" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${esc(m.id)}" aria-label="افتح"><i></i></a>
       <a class="epbody" href="#${m.status === 'needs_review' ? 'review' : 'editor'}=${esc(m.id)}"><b>${esc(m.title || m.topic || 'حلقة ' + (m.id || '').slice(6, 8) + '/' + (m.id || '').slice(4, 6))}</b>
@@ -493,6 +590,8 @@ async function vHome() {
       <button class="epmore" data-more="${esc(m.id)}" aria-label="خيارات">⋯</button></div>`).join('') || '<div class="mut">ما فيه حلقات للحين</div>'}</div>
     <a class="btn pri" href="#add">+ أضف مقطع</a>`, 'home');
   const p = $('#prepNow'); if (p) p.onclick = () => dispatch('prepare', today(), '', 'تجهيز حلقة اليوم');
+  $('#procBtn').onclick = procSheet;
+  runningJobs().then(j => { const n = j.filter(x => x.act !== 'tick').length; const b = $('#procBtn'); if (b && n) { b.classList.add('live'); b.lastChild.textContent = `العمليات (${num(n)})`; } }).catch(() => 0);
   const byId = Object.fromEntries(recent.map(m => [m.id, m]));
   for (const el of $$('.ep')) { const m = byId[el.dataset.ep];
     if (m && (m.rendered_at || ['rendered', 'published'].includes(m.status))) media(m.id, 'thumb.jpg').then(u => { if (u) el.querySelector('.epth i').style.backgroundImage = `url(${u})`; }); }
@@ -561,7 +660,7 @@ async function vEditor(id) {
   const scenes = (plan && plan.scenes) || [];
   const tr = await getJSON(`data/episodes/${id}/transcript.json`, { segments: [] });
   let sel = 0;
-  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : x.engine === '3d' ? ' · 3D' : x.engine === 'hybrid' ? ' · 2D+3D' : '')]));
+  const styleOpts = [['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.builtin ? '' : x.engine === '3d' ? ' (3D)' : x.engine === 'hybrid' ? ' (عالم 3D)' : '')]));
   page(topBar('محرّر الحلقة', '#home', chip(m.status)) +
     (m.status === 'failed' ? `<div class="banner bad">${esc(errAr(m.error))}</div><button class="btn pri" id="retry">↻ حاول مرة ثانية</button>` : '') +
     (m.status === 'needs_review' || m.status === 'ready' ? `<div class="banner">الحلقة لسه ما انرسمت.</div>
@@ -658,10 +757,10 @@ async function vPublish(id) {
     <div id="apiBox" class="card"><div class="mut">لو مشروعك في جوجل لسه ما انقبل في مراجعة يوتيوب، الفيديو بينرفع "خاص"، وبيجيك إشعار تحوّله لعلني من YouTube Studio.</div></div>
     <div id="manBox" class="card" style="display:none"><div class="btns"><button class="btn sm" id="cpT">انسخ العنوان</button><button class="btn sm" id="cpD">انسخ الوصف</button></div>
       <div class="mut">نزّل الفيديو وارفعه من تطبيق يوتيوب، وبعدها علّمها منشورة.</div><button class="btn ghost" id="mark">علّمها منشورة</button></div>`, null,
-    `<div class="btns" id="fa"><button class="btn pri" id="now">انشر الحين</button>${isToday ? `<button class="btn" id="sched">بموعدها ${esc(s.publish_time)}</button>` : ''}</div>`);
+    `<div class="btns" id="fa"><button class="btn pri" id="now">انشر الحين</button>${isToday ? `<button class="btn" id="sched">بموعدها ${t12(s.publish_time)}</button>` : ''}</div>`);
   $$('[data-m]').forEach(b => b.onclick = () => { $$('[data-m]').forEach(x => x.classList.remove('on')); b.classList.add('on'); mode = b.dataset.m;
     $('#apiBox').style.display = mode === 'api' ? '' : 'none'; $('#manBox').style.display = mode === 'api' ? 'none' : '';
-    $('#fa').innerHTML = mode === 'api' ? `<button class="btn pri" id="now">انشر الحين</button>${isToday ? `<button class="btn" id="sched">بموعدها ${esc(s.publish_time)}</button>` : ''}` : `<button class="btn pri" id="dl">نزّل الفيديو</button>`; bindF(); });
+    $('#fa').innerHTML = mode === 'api' ? `<button class="btn pri" id="now">انشر الحين</button>${isToday ? `<button class="btn" id="sched">بموعدها ${t12(s.publish_time)}</button>` : ''}` : `<button class="btn pri" id="dl">نزّل الفيديو</button>`; bindF(); });
   bindSw('ai', () => { });
   const save = (extra = {}) => updJSON(metaPath(id), x => Object.assign(x, { title: $('#ti').value.trim(), description: $('#de').value.trim(),
     tags: $('#tg').value.split(/[،,]/).map(t => t.trim()).filter(Boolean), ai_disclosure: $('#ai').classList.contains('on') }, extra));
@@ -738,7 +837,7 @@ async function vAdd(prefill = '') {
     <div><label class="l" for="ti">عنوان مبدئي</label><input type="text" id="ti"></div>
     <b>٢. ملف الصوت</b><label class="drop" for="file">${ICON.up}<span>اختر ملف من جوالك</span><span class="mut small">MP3 أو M4A أو WAV، أقل من ٤٠ ميقا</span></label>
     <input type="file" id="file" accept="audio/*,video/mp4" hidden><div id="fname" class="banner ok" style="display:none"></div>
-    <b>٣. الستايل</b><div class="pills">${[['auto', 'تلقائي (ينوّع)']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : '')])).map(([v, t], i) => `<button data-st="${esc(v)}" class="${i === 0 ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`, null,
+    <b>٣. الستايل</b><div class="pills">${[['auto', 'تلقائي (ينوّع)']].concat(styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.builtin ? '' : x.engine === '3d' ? ' (3D)' : x.engine === 'hybrid' ? ' (عالم 3D)' : '')])).map(([v, t], i) => `<button data-st="${esc(v)}" class="${i === 0 ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`, null,
     `<div class="btns"><button class="btn pri" id="go">أضف للقائمة</button></div>`);
   const look = async () => { const u = $('#url').value.trim(); if (!/^https?:/.test(u)) return;
     try { const j = await (await fetch('https://noembed.com/embed?url=' + encodeURIComponent(u))).json();
@@ -814,16 +913,18 @@ async function vSettings() {
   const prov = s.llm_provider === 'groq' ? 'groq' : (s.claude_model || '').includes('sonnet') ? 'sonnet' : 'haiku';
   page(`<h1>الإعدادات</h1>
     <h2 class="mut">الجدول والمراجعة</h2>
-    <div class="card"><label class="l" for="pt">وقت النشر اليومي</label><input type="time" id="pt" value="${esc(s.publish_time || '18:00')}">
+    <div class="card"><label class="l" for="pt">وقت النشر اليومي</label><input type="hidden" data-time id="pt" value="${esc(s.publish_time || '18:00')}">
       <label class="l" for="rh">مهلة المراجعة قبل النشر (ساعات)</label><input type="number" id="rh" min="1" max="12" value="${esc(s.review_hours || 2)}">
       <span class="l">لو ما راجعت الحلقة</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">ينتظرني</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">ينشر لحاله</button></div></div>
-    ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ')}
+    ${sw('fac', !!s.factory, 'وضع المصنع', 'تلصق المقاطع بس: يتفرّغ ويترسم على طول، وينشر في وقته بدون مراجعة')}
+    ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ (ما يشتغل مع وضع المصنع)')}
     <div class="card"><label class="l" for="al">نبّهني لما يبقى في القائمة (عدد المقاطع)</label><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}"></div>
     <h2 class="mut">الحلقات التلقائية</h2>
-    <div class="card"><label class="l" for="dSt">الستايل الافتراضي</label><select id="dSt">${[['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.tag ? ' · ' + x.tag : '')])).map(([v, t]) => `<option value="${esc(v)}" ${(s.default_style || 'auto') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    <div class="card"><label class="l" for="dSt">الستايل الافتراضي</label><select id="dSt">${[['auto', 'تلقائي']].concat(core.styles.filter(x => x.status === 'ready').map(x => [x.id, (x.name || x.owner_name || 'ستايل') + (x.builtin ? '' : x.engine === '3d' ? ' (3D)' : x.engine === 'hybrid' ? ' (عالم 3D)' : '')])).map(([v, t]) => `<option value="${esc(v)}" ${(s.default_style || 'auto') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-dq="${v}" class="${(s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <span class="l">طول القصص اللي يكتبها Claude</span><div class="seg">${LENS.map(([v, t]) => `<button data-dl="${v}" class="${(+s.story_seconds || 60) === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="mut small" id="dEta"></div></div>
+    <button class="btn" id="procS">العمليات الشغّالة وإيقافها</button>
     <h2 class="mut">استهلاك Claude</h2>
     <div class="card" id="usage">${usageCard(s, core.st)}</div>
     <h2 class="mut">الذكاء الاصطناعي</h2>
@@ -831,7 +932,7 @@ async function vSettings() {
       <div class="mut small">هايكو رخيص ويكفي. سونيت أذكى بس أغلى. المجاني ببلاش.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <span class="l">نوع الراوي</span><div class="seg"><button data-nr="edge" class="${s.narrator !== 'eleven' ? 'on' : ''}">مايكروسوفت · مجاني</button><button data-nr="eleven" class="${s.narrator === 'eleven' ? 'on' : ''}">ElevenLabs · أطبع</button></div>
+      <span class="l">نوع الراوي</span><div class="seg"><button data-nar="edge" class="${s.narrator !== 'eleven' ? 'on' : ''}">مايكروسوفت · مجاني</button><button data-nar="eleven" class="${s.narrator === 'eleven' ? 'on' : ''}">ElevenLabs · أطبع</button></div>
       <div id="elBox" style="display:${s.narrator === 'eleven' ? 'flex' : 'none'};flex-direction:column;gap:8px">
         <label class="l" for="elv">رقم الصوت (Voice ID) من ElevenLabs</label><div class="row"><input type="text" id="elv" dir="ltr" value="${esc(s.eleven_voice || '')}" placeholder="مثلاً: 21m00Tcm4TlvDq8ikWAM" class="grow"><button class="btn sm" id="elvSv">احفظ</button></div>
         <div class="mut small">اختر صوت خليجي من <a href="https://elevenlabs.io/app/voice-library?language=ar" target="_blank">مكتبة الأصوات</a> واضغط عليه، وانسخ الـ Voice ID. والمفتاح تحطه تحت في «الربط بالخدمات». المجاني فيه ١٠ دقايق بالشهر ولا يسمح بالاستخدام التجاري، وللقنوات المربحة تحتاج اشتراك Starter. ولو صار فيه مشكلة، يرجع للصوت المجاني لحاله.</div></div>
@@ -879,13 +980,15 @@ async function vSettings() {
       <button class="btn ghost" id="out">غيّر بيانات الاتصال</button></div>`, 'settings');
   let nr = s.if_no_review || 'wait', pv = prov;
   $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr; });
+  $('#procS').onclick = procSheet;
   const cs = $('#credSv'); if (cs) cs.onclick = async () => { const v = +$('#cred').value; const base = ((core.st.usage || {}).total || {}).cost || 0;
     await updJSON('data/settings.json', x => { x.credit_usd = v || 0; x.credit_base = base; return x; }); s.credit_usd = v; s.credit_base = base; $('#usage').innerHTML = usageCard(s, core.st); toast('انحفظ، وبيحسب الباقي من الحين', 'ok'); vSettings(); };
   $$('[data-tp]').forEach(b => b.onclick = () => { $$('[data-tp]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.tts_pace = b.dataset.tp; return x; }); });
-  $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); $('#elBox').style.display = b.dataset.nr === 'eleven' ? 'flex' : 'none';
-    updJSON('data/settings.json', x => { x.narrator = b.dataset.nr; return x; }); });
+  $$('[data-nar]').forEach(b => b.onclick = () => { $$('[data-nar]').forEach(x => x.classList.remove('on')); b.classList.add('on'); $('#elBox').style.display = b.dataset.nar === 'eleven' ? 'flex' : 'none';
+    updJSON('data/settings.json', x => { x.narrator = b.dataset.nar; return x; }); });
   $('#elvSv').onclick = async () => { await updJSON('data/settings.json', x => { x.eleven_voice = $('#elv').value.trim(); return x; }); toast('انحفظ رقم الصوت', 'ok'); };
   $$('[data-sx]').forEach(b => b.onclick = () => { $$('[data-sx]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.sfx_level = b.dataset.sx; return x; }); });
+  bindSw('fac', v => updJSON('data/settings.json', x => { x.factory = v; return x; }).then(() => toast(v ? 'وضع المصنع شغّال: أي مقطع تضيفه يتجهّز وينشر لحاله' : 'رجعت المراجعة قبل النشر', 'ok')));
   bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
   bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
   const dEta = () => { const lead = estMin($('#dSt').value, s.quality_3d, core.styles, core.st, +s.story_seconds || 60);
