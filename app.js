@@ -3,6 +3,45 @@
 const API = 'https://api.github.com';
 const WF = 'rukn.yml';
 let cfg = JSON.parse(localStorage.getItem('rukn_cfg') || '{}');
+let USER = JSON.parse(localStorage.getItem('rukn_user') || 'null');   // {u, role: 'admin' | 'viewer'}
+const VIEWER = () => !!USER && USER.role === 'viewer';
+// ---- accounts: users.json lives in the public app site, each user's key is locked with their own password
+const b64e = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function pwBits(pw, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 310000 }, k, 512));
+}
+async function lockFor(u, pw, role, token) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const bits = await pwBits(pw, salt);
+  const ver = b64e(await crypto.subtle.digest('SHA-256', bits.slice(0, 32)));
+  const key = await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt']);
+  const tok = b64e(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token)));
+  return { u, role, salt: b64e(salt), ver, iv: b64e(iv), tok, at: new Date().toISOString() };
+}
+async function unlock(rec, pw) {
+  const bits = await pwBits(pw, b64d(rec.salt));
+  if (b64e(await crypto.subtle.digest('SHA-256', bits.slice(0, 32))) !== rec.ver) return null;
+  const key = await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['decrypt']);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(rec.iv) }, key, b64d(rec.tok)));
+}
+async function usersFile(fresh) {
+  if (!fresh) { const c = sessionStorage.getItem('rukn_users'); if (c) return JSON.parse(c); }
+  try { const r = await fetch('users.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return null;
+    const j = await r.json(); sessionStorage.setItem('rukn_users', JSON.stringify(j)); return j; } catch (e) { return undefined; }
+}
+async function saveUsers(j) {
+  await putTo(`/repos/${cfg.owner}/${cfg.appRepo || 'rukn-app'}`, 'users.json', b64enc(JSON.stringify(j, null, 1)));
+  sessionStorage.setItem('rukn_users', JSON.stringify(j));
+}
+const ownerOf = j => { const us = (j && j.users) || []; return (us.find(x => x.owner) || us.find(x => x.role === 'admin') || {}).u; };
+function logout(msg) {
+  const keep = { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo };
+  cfg = keep; localStorage.setItem('rukn_cfg', JSON.stringify(keep)); localStorage.removeItem('rukn_user'); localStorage.removeItem('rukn_busy');
+  sessionStorage.clear(); USER = null; document.body.classList.remove('viewer');
+  if (msg) toast(msg); location.hash = '#login'; route();
+}
 const sha = {};          // path -> sha (for updates)
 const blobs = {};        // media cache
 let busy = JSON.parse(localStorage.getItem('rukn_busy') || 'null');
@@ -22,7 +61,7 @@ function toHex(c) { return '#' + c.map(v => Math.round(Math.max(0, Math.min(255,
 function mixc(a, b, k) { const x = hx(a), y = hx(b); return toHex(x.map((v, i) => v + (y[i] - v) * k)); }
 function lum(h) { const [r, g, b] = hx(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; }
 const onColor = h => lum(h) > .45 ? '#121414' : '#FFFFFF';
-function look() { return Object.assign({ accent: '#C68E4E', bg: '#1B120D', shape: 'classic', font: 1, family: 'Tajawal' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
+function look() { return Object.assign({ accent: '#A0522D', bg: '#EFE3D3', shape: 'classic', font: 1, family: 'Almarai' }, JSON.parse(localStorage.getItem('rukn_look') || '{}')); }
 function applyLook(L) {
   L = L || look(); const dark = lum(L.bg) < .2, acc = L.accent, ok = dark ? mixc(acc, '#FFFFFF', .25) : mixc(acc, '#000000', .2), warn = acc;
   const W = dark ? '#FFFFFF' : '#000000';
@@ -53,7 +92,8 @@ const NATIVE = () => window.RuknNative && window.RuknNative.postMessage;
 async function downloadEp(id, title) {   // fast: hand the direct link to the browser / downloads, no copy through the app
   const u = await mediaStream(id, 'video.mp4');
   if (!u) return toast('الفيديو مو موجود', 'err');
-  if (/^https?:/.test(u)) { toast('بدأ التنزيل، شوف التنزيلات في جوالك', 'ok'); if (NATIVE()) location.href = u; else { const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); } return; }
+  if (/^https?:/.test(u)) { if (NATIVE()) { window.RuknNative.postMessage(JSON.stringify({ type: 'download', url: u, name: (title || 'rukn').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '.mp4' })); return; }
+    toast('بدأ التنزيل، شوف التنزيلات في جوالك', 'ok'); { const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); } return; }
   return saveVideo(u, title);
 }
 async function saveVideo(url, title) {
@@ -209,6 +249,7 @@ function b64dec(b64) { const s = atob(b64.replace(/\n/g, '')); const b = new Uin
 async function bufB64(blob) { const b = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 
 async function gh(path, opt = {}) {
+  if (VIEWER() && opt.method && opt.method !== 'GET') throw new Error('حسابك للمشاهدة بس');
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), opt.method && opt.method !== 'GET' ? 120000 : 20000);
   let r;
   try { r = await fetch(API + path, { ...opt, signal: ctl.signal, headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) } }); }
@@ -924,6 +965,8 @@ async function vSettings() {
       <span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-dq="${v}" class="${(s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <span class="l">طول القصص اللي يكتبها Claude</span><div class="seg">${LENS.map(([v, t]) => `<button data-dl="${v}" class="${(+s.story_seconds || 60) === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="mut small" id="dEta"></div></div>
+    <div class="card acct"><div class="row"><div class="grow"><b>${esc(USER ? USER.u : '')}</b><div class="mut small">${VIEWER() ? 'حساب مشاهدة' : 'مدير'}</div></div><button class="btn sm" id="out">تسجيل خروج</button></div></div>
+    ${VIEWER() ? '' : `<h2 class="mut">الحسابات</h2><div class="card" id="usersBox"><div class="mut"><span class="spin"></span></div></div>`}
     <button class="btn" id="procS">العمليات الشغّالة وإيقافها</button>
     <h2 class="mut">استهلاك Claude</h2>
     <div class="card" id="usage">${usageCard(s, core.st)}</div>
@@ -947,7 +990,7 @@ async function vSettings() {
       <div class="swatches">${ACCENTS.map(c => `<button data-ac="${c}" aria-label="${c}" class="${look().accent.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
       <button class="btn ghost sm" id="acCustom">🎨 لون مخصص</button>
       <span class="l">نوع الخط</span>
-      <div class="pills">${FONTS.map(([f, n]) => `<button data-ff="${f}" class="${(look().family || 'Tajawal') === f ? 'on' : ''}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
+      <div class="pills">${FONTS.map(([f, n]) => `<button data-ff="${f}" class="${(look().family || 'Almarai') === f ? 'on' : ''}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
       <span class="l">حجم الخط</span>
       <div class="seg">${[[0.9, 'صغير'], [1, 'عادي'], [1.15, 'كبير'], [1.3, 'كبير جدًا']].map(([v, n]) => `<button data-fs="${v}" class="${(look().font || 1) == v ? 'on' : ''}">${n}</button>`).join('')}</div>
       <span class="l">نمط الشكل</span>
@@ -981,6 +1024,17 @@ async function vSettings() {
   let nr = s.if_no_review || 'wait', pv = prov;
   $$('[data-nr]').forEach(b => b.onclick = () => { $$('[data-nr]').forEach(x => x.classList.remove('on')); b.classList.add('on'); nr = b.dataset.nr; });
   $('#procS').onclick = procSheet;
+  if (VIEWER()) {   // viewers keep only their account card and the look of the app
+    const main = $('main'); let keep = false;
+    [...main.children].forEach(el => {
+      if (el.tagName === 'H1' || el.classList.contains('acct')) return;
+      if (el.tagName === 'H2') keep = /المظهر/.test(el.textContent);
+      if (!keep) el.style.display = 'none';
+    });
+    const f = $('.foot'); if (f) f.style.display = 'none';
+  }
+  $('#out').onclick = async () => { if (await ask('تسجّل خروج من هذا الجوال؟', 'خروج')) logout('سجّلت خروج'); };
+  if (!VIEWER()) usersBox();
   const cs = $('#credSv'); if (cs) cs.onclick = async () => { const v = +$('#cred').value; const base = ((core.st.usage || {}).total || {}).cost || 0;
     await updJSON('data/settings.json', x => { x.credit_usd = v || 0; x.credit_base = base; return x; }); s.credit_usd = v; s.credit_base = base; $('#usage').innerHTML = usageCard(s, core.st); toast('انحفظ، وبيحسب الباقي من الحين', 'ok'); vSettings(); };
   $$('[data-tp]').forEach(b => b.onclick = () => { $$('[data-tp]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.tts_pace = b.dataset.tp; return x; }); });
@@ -1020,7 +1074,14 @@ async function vSettings() {
     try {
       const ar = `/repos/${cfg.owner}/${cfg.appRepo || 'rukn-app'}`;
       await putTo(ar, 'flutter/app_name.txt', b64enc(nm));
-      if (icoBlob) await putTo(ar, 'flutter/icon.png', await bufB64(icoBlob));
+      if (icoBlob) {
+        await putTo(ar, 'flutter/icon.png', await bufB64(icoBlob));
+        for (const sz of [192, 512]) {   // the same picture for notifications and the web app
+          const im = await createImageBitmap(icoBlob); const c = document.createElement('canvas'); c.width = c.height = sz;
+          c.getContext('2d').drawImage(im, 0, 0, sz, sz); const bl = await new Promise(r => c.toBlob(r, 'image/png'));
+          await putTo(ar, `icon-${sz}.png`, await bufB64(bl));
+        }
+      }
       localStorage.setItem('rukn_name', nm);
       toast('بدأ البناء. بعد ١٠ دقايق نزّل النسخة الجديدة من صفحة الإصدارات', 'ok', 6000);
     } catch (e) { toast(String(e.message).includes('403') || String(e.message).includes('404') ? 'المفتاح يحتاج صلاحية على مستودع rukn-app (شوف الشرح)' : 'ما نجح: ' + e.message, 'err', 6000); }
@@ -1044,6 +1105,100 @@ async function vSettings() {
   $('#out').onclick = () => { location.hash = '#setup'; };
 }
 
+async function usersBox() {
+  const box = $('#usersBox'); if (!box) return;
+  const j = (await usersFile(true)) || { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: [] };
+  const own = ownerOf(j), iOwn = USER && USER.u === own;
+  const tag = x => x.u === own ? 'مدير النظام' : x.role === 'admin' ? 'مدير' : 'مشاهدة بس';
+  box.innerHTML = `${(j.users || []).map(x => `<button class="proc urow" data-eu="${esc(x.u)}"><div class="grow"><b>${esc(x.u)}</b>${USER && x.u === USER.u ? ' <span class="mut small">(أنت)</span>' : ''}
+      <div class="mut small">${tag(x)}${x.off ? ' · <span class="bad">موقوف</span>' : ''}</div></div><i class="chev"></i></button>`).join('')}
+    <label class="l" for="nu">حساب جديد</label><input type="text" id="nu" dir="auto" placeholder="اسم المستخدم">
+    <input type="password" id="np" placeholder="كلمة المرور (٨ أحرف أو أكثر)" autocomplete="new-password">
+    <div class="seg"><button data-nr2="viewer" class="on">مشاهدة بس</button><button data-nr2="admin">مدير</button></div>
+    <button class="btn pri" id="addU">أضف الحساب</button>
+    <div class="mut small">اضغط على أي حساب عشان تغيّر صلاحيته أو كلمة مروره، أو توقفه، أو تحذفه. أي تغيير يوصل لجواله أول ما يفتح التطبيق.</div>`;
+  let role = 'viewer';
+  box.querySelectorAll('[data-nr2]').forEach(b => b.onclick = () => { box.querySelectorAll('[data-nr2]').forEach(x => x.classList.remove('on')); b.classList.add('on'); role = b.dataset.nr2; });
+  const save = async (msg) => { await saveUsers(j); toast(msg, 'ok'); usersBox(); };
+  box.querySelectorAll('[data-eu]').forEach(b => b.onclick = () => {
+    const x = j.users.find(y => y.u === b.dataset.eu); if (!x) return;
+    const isOwn = x.u === own, me = USER && x.u === USER.u;
+    if (isOwn && !iOwn) return toast('حساب مدير النظام يعدّله صاحبه بس', 'err');
+    sheet(x.u, `${isOwn ? '<div class="mut small" style="text-align:center">مدير النظام: صلاحيته كاملة دايمًا وما ينحذف</div>' : `
+        <span class="l">الصلاحية</span><div class="seg"><button data-r="viewer" class="${x.role !== 'admin' ? 'on' : ''}">مشاهدة بس</button><button data-r="admin" class="${x.role === 'admin' ? 'on' : ''}">مدير</button></div>`}
+      <label class="l" for="epw">كلمة مرور جديدة (اتركها فاضية لو ما تبي تغيّرها)</label><input type="password" id="epw" autocomplete="new-password">
+      <button class="btn pri" id="eSv">احفظ</button>
+      ${isOwn || me ? '' : `<button class="btn" id="eOff">${x.off ? 'شغّل الحساب' : 'أوقف الحساب مؤقتًا'}</button><button class="btn danger" id="eDel">احذف الحساب</button>`}
+      <button class="btn ghost" data-close>إلغاء</button>`, (w, close) => {
+      let r = x.role;
+      w.querySelectorAll('[data-r]').forEach(q => q.onclick = () => { w.querySelectorAll('[data-r]').forEach(z => z.classList.remove('on')); q.classList.add('on'); r = q.dataset.r; });
+      w.querySelector('#eSv').onclick = async e => {
+        const pw = w.querySelector('#epw').value, bt = e.currentTarget;
+        if (pw && pw.length < 8) return toast('كلمة المرور لازم ٨ أحرف أو أكثر', 'err');
+        if (me && r !== 'admin') return toast('ما تقدر تشيل صلاحية المدير من نفسك', 'err');
+        bt.disabled = true; bt.innerHTML = '<span class="spin"></span>';
+        try {
+          if (pw) Object.assign(x, await lockFor(x.u, pw, r, cfg.token));
+          x.role = isOwn ? 'admin' : r; await save('انحفظ'); close();
+        } catch (er) { toast(er.message, 'err'); bt.disabled = false; bt.textContent = 'احفظ'; }
+      };
+      const off = w.querySelector('#eOff'); if (off) off.onclick = async () => { x.off = !x.off; if (!x.off) delete x.off; close(); await save(x.off ? 'انوقف الحساب' : 'رجع الحساب يشتغل'); };
+      const del = w.querySelector('#eDel'); if (del) del.onclick = async () => {
+        close(); if (!await ask(`تحذف حساب «${x.u}»؟`, 'احذف', true)) return;
+        j.users = j.users.filter(y => y.u !== x.u); await save('انحذف الحساب');
+      };
+    });
+  });
+  $('#addU').onclick = async () => {
+    const u = $('#nu').value.trim(), pw = $('#np').value, b = $('#addU');
+    if (!u) return toast('اكتب اسم المستخدم', 'err');
+    if (pw.length < 8) return toast('كلمة المرور لازم ٨ أحرف أو أكثر', 'err');
+    if ((j.users || []).some(x => x.u.toLowerCase() === u.toLowerCase())) return toast('الاسم مستخدم', 'err');
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { j.users = (j.users || []).concat([await lockFor(u, pw, role, cfg.token)]); await save('انضاف الحساب. يقدر يدخل بعد دقيقة'); }
+    catch (e) { toast(String(e.message).includes('403') || String(e.message).includes('404') ? 'المفتاح يحتاج صلاحية على مستودع rukn-app' : e.message, 'err'); b.disabled = false; b.textContent = 'أضف الحساب'; }
+  };
+}
+function vLogin(users) {
+  page(`<div class="hero"><div class="grow"><div class="hi">${greet()}</div><h1>${esc(appName())}</h1><div class="sub">سجّل دخولك</div></div>${heroArt()}</div>
+    <div class="card"><label class="l" for="lu">اسم المستخدم</label><input type="text" id="lu" dir="auto" autocomplete="username">
+      <label class="l" for="lp">كلمة المرور</label><input type="password" id="lp" autocomplete="current-password"></div>
+    <button class="btn pri" id="lg">دخول</button>
+    <a class="mut small" href="#setup" style="text-align:center">أول مرة؟ اربط التطبيق بمفتاح GitHub</a>`);
+  const go = async () => {
+    const b = $('#lg'), u = $('#lu').value.trim(), pw = $('#lp').value;
+    if (!u || !pw) return toast('اكتب اسم المستخدم وكلمة المرور');
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try {
+      const j = users || await usersFile(true); const rec = j && (j.users || []).find(x => x.u.toLowerCase() === u.toLowerCase());
+      const tok = rec && await unlock(rec, pw).catch(() => null);
+      if (!tok) throw new Error('اسم المستخدم أو كلمة المرور غلط');
+      if (rec.off) throw new Error('حسابك موقوف. كلّم المدير');
+      cfg = { ...cfg, owner: j.owner, repo: j.repo, appRepo: j.appRepo || 'rukn-app', token: tok }; localStorage.setItem('rukn_cfg', JSON.stringify(cfg));
+      USER = { u: rec.u, role: rec.role }; localStorage.setItem('rukn_user', JSON.stringify(USER));
+      document.body.classList.toggle('viewer', VIEWER()); toast('أهلًا ' + rec.u, 'ok'); location.hash = '#home'; route();
+    } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'دخول'; }
+  };
+  $('#lg').onclick = go; $('#lp').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+function vMakeAdmin() {
+  page(`<h1>حساب المدير</h1><div class="mut">سوّ لنفسك اسم مستخدم وكلمة مرور. بعدها تقدر تدخل من أي جوال، وتسوي حسابات لغيرك وتحذفها.</div>
+    <div class="card"><label class="l" for="au">اسم المستخدم</label><input type="text" id="au" dir="auto" value="admin">
+      <label class="l" for="ap">كلمة المرور (٨ أحرف أو أكثر)</label><input type="password" id="ap" autocomplete="new-password"></div>
+    <button class="btn pri" id="mk">احفظ وادخل</button>`);
+  $('#mk').onclick = async () => {
+    const u = $('#au').value.trim(), pw = $('#ap').value, b = $('#mk');
+    if (!u || pw.length < 8) return toast('كلمة المرور لازم ٨ أحرف أو أكثر', 'err');
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try {
+      const j = (await usersFile(true)) || { owner: cfg.owner, repo: cfg.repo, appRepo: cfg.appRepo || 'rukn-app', users: [] };
+      if ((j.users || []).length) throw new Error('فيه حسابات من قبل. سجّل دخول بحساب المدير');
+      j.users = [Object.assign(await lockFor(u, pw, 'admin', cfg.token), { owner: true })];
+      await saveUsers(j);
+      USER = { u, role: 'admin' }; localStorage.setItem('rukn_user', JSON.stringify(USER)); toast('انحفظ حسابك', 'ok'); location.hash = '#home'; route();
+    } catch (e) { toast(String(e.message).includes('403') || String(e.message).includes('404') ? 'المفتاح يحتاج صلاحية على مستودع rukn-app' : e.message, 'err'); b.disabled = false; b.textContent = 'احفظ وادخل'; }
+  };
+}
 function vSetup() {
   page(`<h1>ربط التطبيق</h1><div class="mut">التطبيق يحفظ بياناتك في مستودع GitHub الخاص فيك. البيانات هذي تنحفظ في جوالك بس.</div>
     <div class="card"><label class="l" for="ow">اسم حسابك في GitHub</label><input type="text" id="ow" dir="ltr" value="${esc(cfg.owner || '')}">
@@ -1054,7 +1209,7 @@ function vSetup() {
   $('#sv').onclick = async () => {
     cfg = { owner: $('#ow').value.trim(), repo: $('#rp').value.trim(), token: $('#tk').value.trim(), ntfy: $('#nf').value.trim() };
     try { const r = await gh(repo()); if (!r) throw new Error('المستودع غير موجود أو المفتاح ما له صلاحية');
-      localStorage.setItem('rukn_cfg', JSON.stringify(cfg)); toast('تم الاتصال'); location.hash = '#home'; }
+      localStorage.setItem('rukn_cfg', JSON.stringify(cfg)); toast('تم الاتصال'); location.hash = '#admin'; }
     catch (e) { toast(String(e.message || e)); }
   };
 }
@@ -1062,7 +1217,17 @@ function vSetup() {
 // ------------------------------------------------------------------ router
 async function route(silent) {
   const h = decodeURIComponent(location.hash.slice(1) || 'home');
-  if (!cfg.token && h !== 'setup') { vSetup(); return; }
+  if (h === 'setup') { vSetup(); return; }
+  if (!cfg.token) { const j = await usersFile(); if (j && (j.users || []).length) vLogin(j); else vSetup(); return; }
+  if (!USER) { const j = await usersFile(true); if (j && (j.users || []).length) { logout(); return; } vMakeAdmin(); return; }
+  if (h === 'admin') { location.hash = '#settings'; return; }
+  if (silent !== true) usersFile(true).then(j => {   // the admin deleted this account? sign out at once
+    if (!j || !USER) return; const me = (j.users || []).find(x => x.u === USER.u);
+    if (!me) return logout('حسابك انحذف من المدير');
+    if (me.off) return logout('حسابك موقوف من المدير');
+    if (me.role !== USER.role) { USER.role = me.role; localStorage.setItem('rukn_user', JSON.stringify(USER)); toast(me.role === 'admin' ? 'صرت مدير' : 'صار حسابك مشاهدة بس'); route(true); }
+  });
+  document.body.classList.toggle('viewer', VIEWER());
   if (silent) { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; if ($('video') && !$('video').paused) return; }
   const ix = h.indexOf('='); const k = ix < 0 ? h : h.slice(0, ix); const rest = ix < 0 ? '' : h.slice(ix + 1);
   SILENT = !!silent; const sy = window.scrollY;

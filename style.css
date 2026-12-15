@@ -24,8 +24,8 @@ h1{margin:0;font-size:24px}h2{margin:6px 0 0;font-size:16px}
 .banner{background:var(--warnbg);color:var(--warntx);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.6;display:flex;gap:10px;align-items:center}
 .banner.ok{background:var(--okbg);color:var(--oktx)}
 .banner.bad{background:var(--badbg);color:var(--warn)}
-input[type=text],input[type=url],input[type=time],input[type=number],textarea,select{width:100%;border-radius:12px;border:1px solid var(--line2);background:var(--bg);padding:10px 12px;line-height:1.6}
-input[type=text],input[type=url],input[type=time],input[type=number],select{height:46px;padding:0 12px}
+input[type=text],input[type=password],input[type=url],input[type=time],input[type=number],textarea,select{width:100%;border-radius:12px;border:1px solid var(--line2);background:var(--bg);padding:10px 12px;line-height:1.6}
+input[type=text],input[type=password],input[type=url],input[type=time],input[type=number],select{height:46px;padding:0 12px}
 textarea{resize:vertical}
 label.l{font-size:13px;color:var(--mut)}
 .seg{background:var(--s1);border-radius:14px;padding:4px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
@@ -169,7 +169,7 @@ label.l,span.l{display:block;font-size:var(--fs-sm);font-weight:var(--w-b);color
 .btns{gap:var(--sp3)}
 .seg button{font-size:var(--fs-sm);font-weight:var(--w-b);height:42px}
 .pills button{font-size:var(--fs-sm);font-weight:var(--w-b);height:36px}
-input[type=text],input[type=url],input[type=time],input[type=number],select{height:48px;font-size:var(--fs-md)}
+input[type=text],input[type=password],input[type=url],input[type=time],input[type=number],select{height:48px;font-size:var(--fs-md)}
 textarea{font-size:var(--fs-md);padding:12px}
 .chip{font-size:var(--fs-xs);font-weight:var(--w-b);align-self:flex-start}
 .banner{font-size:var(--fs-sm);font-weight:var(--w-r);padding:var(--sp2) var(--sp);border-radius:var(--rad-s)}
@@ -232,3 +232,10 @@ nav.tabs a{font-size:var(--fs-xs);font-weight:var(--w-b)}
 
 .stat{align-items:center;text-align:center;justify-content:center}
 .stat b{white-space:nowrap}
+
+body.viewer #prepNow,body.viewer a[href="#add"],body.viewer [data-go],body.viewer [data-mk],body.viewer [data-di],body.viewer [data-rm],body.viewer [data-up],
+body.viewer [data-stop],body.viewer [data-pal],body.viewer #save,body.viewer #draw,body.viewer #remix,body.viewer #retry,body.viewer #replan,body.viewer #apply,
+body.viewer #applyAll,body.viewer #approve,body.viewer #now,body.viewer #sched,body.viewer .foot,body.viewer #addIdea,body.viewer .epmore{display:none!important}
+.acct b{font-size:var(--fs-lg)}
+.urow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:start;cursor:pointer}
+.urow .bad{color:var(--warn);font-weight:var(--w-b)}
