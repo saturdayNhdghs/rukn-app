@@ -1145,6 +1145,7 @@ async function vSettings() {
       <label class="l" for="rh">مهلة المراجعة قبل النشر (ساعات)</label><input type="number" id="rh" min="1" max="12" value="${esc(s.review_hours || 2)}">
       <span class="l">النشر</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">بعد موافقتي</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">تلقائي بدون موافقة</button></div>
       <div class="mut small" id="nrHint">${s.if_no_review === 'auto' ? 'تنتشر الحلقة في وقتها لحالها. يجيك إشعار لما تجهز، وتقدر تعدّلها قبل الوقت.' : 'يجيك إشعار فيه زر «أوافق». تضغطه وتنتشر في وقتها.'}</div></div>
+    ${sw('creativeScenes', s.creative_scenes === true, 'كتابة المشاهد الإبداعية', 'يبني التشويق من كلام الراوي ويوقّت لقطات الكاميرا وردود الفعل مع الصوت. ينطبق على المشاهد الجديدة وإعادة الكتابة الكاملة، ويحافظ على ستايل الرسم.')}
     ${sw('fac', !!s.factory, 'وضع المصنع', 'تلصق المقاطع بس: يتفرّغ ويترسم على طول، وينشر في وقته بدون مراجعة')}
     ${sw('rt', s.review_text !== false, 'أبي أراجع النص قبل الرسم', 'يجيك إشعار بعد التفريغ (ما يشتغل مع وضع المصنع)')}
     <div class="card"><label class="l" for="al">نبّهني لما يبقى في القائمة (عدد المقاطع)</label><input type="number" id="al" min="0" max="20" value="${esc(s.alert_threshold ?? 2)}"></div>
@@ -1237,6 +1238,22 @@ async function vSettings() {
     updJSON('data/settings.json', x => { x.narrator = b.dataset.nar; return x; }); });
   $('#elvSv').onclick = async () => { await updJSON('data/settings.json', x => { x.eleven_voice = $('#elv').value.trim(); return x; }); toast('انحفظ رقم الصوت', 'ok'); };
   $$('[data-sx]').forEach(b => b.onclick = () => { $$('[data-sx]').forEach(x => x.classList.remove('on')); b.classList.add('on'); updJSON('data/settings.json', x => { x.sfx_level = b.dataset.sx; return x; }); });
+  const creative = $('#creativeScenes');
+  creative.onclick = async () => {
+    const enabled = !creative.classList.contains('on');
+    creative.disabled = true;
+    try {
+      await updJSON('data/settings.json', x => { x.creative_scenes = enabled; return x; });
+      s.creative_scenes = enabled;
+      creative.classList.toggle('on', enabled);
+      creative.setAttribute('aria-checked', String(enabled));
+      toast(enabled ? 'تم تفعيل كتابة المشاهد الإبداعية' : 'رجعت كتابة المشاهد العادية', 'ok');
+    } catch (e) {
+      toast('تعذّر حفظ الإعداد، حاول مرة ثانية', 'err');
+    } finally {
+      creative.disabled = false;
+    }
+  };
   bindSw('fac', v => updJSON('data/settings.json', x => { x.factory = v; return x; }).then(() => toast(v ? 'وضع المصنع شغّال: أي مقطع تضيفه يتجهّز وينشر لحاله' : 'رجعت المراجعة قبل النشر', 'ok')));
   bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
   bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
