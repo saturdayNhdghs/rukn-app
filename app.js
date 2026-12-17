@@ -925,6 +925,7 @@ function loading() { $('#app').innerHTML = `<main class="noanim"><div class="sk"
 const clockCode = "// ركن | الفحص الاحتياطي لحسابك. احتفظ بالمفتاح في خصائص المشروع فقط.\nconst RUKN_REPOSITORY = 'saturdayNhdghs/rukn';\nconst RUKN_WF = '/actions/workflows/rukn.yml/';\nfunction installRuknClock() {\n  const props = PropertiesService.getScriptProperties();\n  const info = ruknApi_('/actions/workflows/rukn.yml');\n  if (info.state !== 'active') throw new Error('فعّل ملف تشغيل ركن في GitHub أولًا');\n  const s = ruknFile_('settings.json');\n  if (!s) throw new Error('تعذّر قراءة إعدادات ركن');\n  // This test only verifies the connection. Installation does not publish or dispatch.\n  stopRuknClock();\n  ScriptApp.newTrigger('checkRukn').timeBased().everyMinutes(1).create();\n  props.deleteProperty('RUKN_SENT');\n  console.log('تم تثبيت فحص ركن كل دقيقة');\n}\nfunction stopRuknClock() {\n  ScriptApp.getProjectTriggers().forEach(t => {\n    if (t.getHandlerFunction() === 'checkRukn') ScriptApp.deleteTrigger(t);\n  });\n}\nfunction ruknApi_(path, payload) {\n  const token = PropertiesService.getScriptProperties().getProperty('RUKN_KEY');\n  if (!token) throw new Error('أضف RUKN_KEY إلى Script properties');\n  const opts = {method:payload ? 'post' : 'get', followRedirects:false, muteHttpExceptions:true,\n    headers:{Authorization:'Bearer ' + token.trim(),Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}};\n  if (payload) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(payload); }\n  const response = UrlFetchApp.fetch('https://api.github.com/repos/' + RUKN_REPOSITORY + path, opts);\n  const code = response.getResponseCode();\n  if (code < 200 || code >= 300) throw new Error('GitHub ' + code + ' · راجع صلاحيات المفتاح وصلاحيته واسم المستودع');\n  return code === 204 ? {} : JSON.parse(response.getContentText());\n}\nfunction ruknFile_(name) {\n  const data = ruknApi_('/contents/data/' + name + '?ref=main');\n  return JSON.parse(Utilities.newBlob(Utilities.base64Decode(data.content.replace(/\\s/g,''))).getDataAsString('UTF-8'));\n}\nfunction checkRukn() {\n  const lock = LockService.getScriptLock();\n  if (!lock.tryLock(500)) return;\n  try {\n    const props = PropertiesService.getScriptProperties(), now = new Date();\n    const s = ruknFile_('settings.json');\n    const local = Utilities.formatDate(now, s.timezone || 'Asia/Riyadh', 'yyyy-MM-dd HH:mm');\n    const min = t => Number(t.slice(0,2))*60 + Number(t.slice(3,5));\n    const slot = s.publish_time || '18:00';\n    const diff = min(slot) - min(local.slice(11));\n    const day = local.slice(0,10);\n    const lead = Math.max(1, Number(s.review_hours) || 2) * 60 + 150;\n    if (diff > lead || diff < -360) return;\n    const tight = diff <= 15 && diff >= -10;\n    const gap = tight ? 2 : diff < 0 ? 10 : 15;\n    const last = (props.getProperty('RUKN_SENT') || '').split('|');\n    if (last[0] === day + slot && now.getTime()-Number(last[1]) < gap*60000 && !(tight && last[2] !== 'wait')) return;\n    const state = ruknFile_('state.json');\n    const id = (state.days || {})[day];\n    if (id) {\n      if (diff > 15) return;\n      if (!/^[\\w-]+$/.test(id)) throw new Error('معرّف الحلقة غير صالح');\n      const m = ruknFile_('episodes/' + id + '/meta.json');\n      if (m.youtube_id || m.deleted || ['scheduled','published','check_youtube','publishing'].includes(m.status)) return;\n      if (m.status !== 'rendered' && !(m.status === 'failed' && m.failed_action === 'publish' && m.retries < 2)) return;\n      if (!(m.approved || s.factory || s.if_no_review === 'auto') && (diff > 0 || (state.reminded || {})[day])) return;\n    }\n    const runs = ruknApi_(RUKN_WF + 'runs?per_page=12').workflow_runs || [];\n    if (runs.some(r => r.status !== 'completed')) return;\n    // Do not duplicate a recent GitHub check. Use a shorter interval near the deadline.\n    if (runs.some(r => (r.event === 'schedule' || /^check\\b/.test(r.display_title || '')) &&\n        r.conclusion === 'success' && now.getTime() - Date.parse(r.created_at) < (tight ? 60 : 240)*1000)) return;\n    ruknApi_(RUKN_WF + 'dispatches', {ref:'main',inputs:{action:'check',id:'',arg:''}});\n    props.setProperty('RUKN_SENT', [day + slot, String(now.getTime()), tight ? 'wait' : 'regular'].join('|'));\n  } finally { lock.releaseLock(); }\n}\n";
 function clockInstructions() {
   sheet('الفحص والجوال مقفل', `<div class="clock-help">
+    <p>إذا سبق لك تثبيت المؤقّت، افتح «سجل التنفيذ» من الإعدادات وابحث عن <bdi>checkRukn</bdi>. ظهور عمليات مكتملة متتابعة يعني أن المؤقّت يعمل. قد تمرّ مراجعات من دون إرسال طلب إلى GitHub.</p>
     <p>يستمر فحص GitHub بعد إغلاق التطبيق، وقد يتأخر. هذا المؤقّت الإضافي يراجع الوقت كل دقيقة ويطلب من ركن فحص الدور عند الحاجة. لا يرفع فيديوهات.</p>
     <p>١. افتح مشروعًا خاصًا بك في Google Apps Script من المتصفّح. على الجوال اختر «موقع سطح المكتب». الصق الكود مكان المحتوى الافتراضي واحفظه.</p>
     <div class="btns"><button class="btn sm pri" id="copyClock">نسخ الكود</button><a class="btn sm" target="${NATIVE() ? '_self' : '_blank'}" rel="noopener noreferrer" href="https://script.new/">فتح المشروع</a></div>
@@ -947,55 +948,104 @@ function localMinutes(s, date = new Date()) {
   return minutes(s.publish_time || '18:00') - minutes(time);
 }
 let checking = false;
+function clockStamp(value, tz, day, exact = false) {
+  if (!value) return '—';
+  const time = new Date(value);
+  if (!Number.isFinite(time.getTime())) return '—';
+  const todayHere = new Intl.DateTimeFormat('en-CA', {timeZone:tz}).format(time) === day;
+  return time.toLocaleString('ar-EG', {timeZone:tz,hour:'numeric',minute:'2-digit',
+    ...(exact ? {second:'2-digit'} : {}), ...(todayHere ? {} : {day:'numeric',month:'short'})});
+}
+function clockEpisode(m, s, day, tz, delta) {
+  if (m?.status === 'check_youtube') return 'الرفع غير مؤكّد. راجع يوتيوب قبل تكرار المحاولة.';
+  if (m?.status === 'scheduled') return 'حلقة اليوم مجدولة مسبقًا في يوتيوب.';
+  if (m?.youtube_id || m?.status === 'published') {
+    const time = clockStamp(m.published_at, tz, day);
+    const label = m.privacy && m.privacy !== 'public' ? 'رُفعت حلقة اليوم بخصوصية غير علنية' : 'حلقة اليوم منشورة';
+    return label + (time === '—' ? '' : ' · ' + time);
+  }
+  if (m?.deleted) return 'حُذفت حلقة اليوم من القائمة.';
+  if (m?.status === 'publishing') return 'جاري رفع حلقة اليوم';
+  if (m?.status === 'failed') return 'تعثّر تجهيز الحلقة أو رفعها. راجع العمليات.';
+  if (m?.status === 'rendered' && !(m.approved || s.factory || s.if_no_review === 'auto')) return 'الحلقة جاهزة وتنتظر موافقتك.';
+  if (delta <= 0) return 'مرّ وقت النشر ولم يتأكّد رفع حلقة اليوم. راجع العمليات.';
+  return (m?.status === 'rendered' ? 'الحلقة جاهزة · موعد الرفع ' : 'موعد الرفع اليوم ') + t12(s.publish_time);
+}
 async function clockCheck(manual = false) {
   if (!cfg.token || !USER || VIEWER() || checking || document.hidden) return;
-  const status = $('#clockStatus'), button = $('#clockNow');
-  const tell = t => { if (status?.isConnected) status.textContent = t; };
+  const account = cfg;
+  const put = (id,t) => { const el = $(id); if (el && account === cfg) el.textContent = t; };
+  const tell = t => put('#clockStatus',t);
+  const note = t => put('#clockSource',t);
   checking = true;
-  if (button) button.disabled = true;
+  if ($('#clockNow')) $('#clockNow').disabled = true;
+  let reviewed = false;
   try {
-    const s = await getJSON('data/settings.json', {}, true);
+    const s = await getJSON('data/settings.json', null, true);
+    if (!s || account !== cfg) throw new Error('settings');
+    const tz = s.timezone || 'Asia/Riyadh';
+    const day = new Intl.DateTimeFormat('en-CA', {timeZone:tz}).format(new Date());
     const delta = localMinutes(s);
     const key = 'rukn_clock_' + repo() + '_' + s.publish_time;
     const urgent = delta <= 15 && delta >= -10;
     const near = delta <= Math.max(1, Number(s.review_hours || 2)) * 60 + 150 && delta >= -360;
-    if (!manual && !near && !status) return;
-    const history = await gh(`${repo()}/actions/workflows/${WF}/runs?per_page=20`, {cache:'no-store'});
-    if (!history?.workflow_runs) throw new Error('تعذّر قراءة سجل التشغيل');
-    const runs = history.workflow_runs;
+    if (!manual && !near && !$('#clockStatus')) return;
+    const readEpisode = async () => {
+      const st = await getJSON('data/state.json', null, true);
+      if (!st || account !== cfg) throw new Error('state');
+      const id = st.days?.[day];
+      const m = id ? await getJSON(metaPath(id), null, true) : null;
+      if (id && !m) throw new Error('episode');
+      return {st,id,m};
+    };
+    const history = gh(`${repo()}/actions/workflows/${WF}/runs?per_page=20`, {cache:'no-store'}).catch(() => null);
+    // A successful read on the phone does not imply a workflow or a Google trigger ran.
+    let data;
+    const showReview = async () => {
+      data = await readEpisode();
+      reviewed = true;
+      put('#clockPhone',clockStamp(new Date(),tz,day,true));
+      tell(clockEpisode(data.m,s,day,tz,delta));
+    };
+    if ($('#clockStatus')) await showReview();
+    const runs = (await history)?.workflow_runs;
+    if (!Array.isArray(runs)) throw new Error('actions');
     const checks = runs.filter(r => r.event === 'schedule' || /^check\b/.test(r.display_title || ''));
     const active = runs.find(r => r.status !== 'completed');
     const latest = checks[0];
-    const when = latest ? new Date(latest.created_at).toLocaleString('ar-EG',{hour:'numeric',minute:'2-digit',day:'numeric',month:'short',timeZone:s.timezone || 'Asia/Riyadh'}) : '';
+    put('#clockGit',clockStamp(latest?.created_at,tz,day));
     if (active) {
-      tell(checks.includes(active) ? 'فحص ركن قيد التنفيذ' : 'هناك عملية شغّالة. سيُعاد الفحص بعد انتهائها.');
+      note(checks.includes(active) ? 'فحص ركن قيد التنفيذ في GitHub.' : 'هناك عملية شغّالة. سيُعاد الفحص بعد انتهائها.');
       return;
     }
-    tell(latest ? 'آخر تشغيل للفحص · ' + when + (latest.conclusion === 'success' ? '' : ' · راجع رابط صيانة') : 'لم يظهر فحص ضمن آخر العمليات');
+    note(!latest ? 'لا يظهر فحص في آخر ٢٠ عملية على GitHub.' :
+      latest.conclusion !== 'success' ? 'آخر فحص في GitHub لم ينجح. راجع رابط الصيانة.' :
+      'قد يعمل مؤقّت Google دون تشغيل GitHub. افتح سجله وابحث عن checkRukn.');
     if (!manual) {
       const gap = urgent ? 90000 : 600000;
       if (!near || Date.now() - Number(localStorage.getItem(key) || 0) < gap ||
           (latest && Date.now() - Date.parse(latest.created_at) < gap)) return;
-      const st = await getJSON('data/state.json', {}, true);
-      const day = new Intl.DateTimeFormat('en-CA', { timeZone:s.timezone || 'Asia/Riyadh' }).format(new Date());
-      const id = st.days?.[day];
+      if (!data) await showReview();
+      const {id,st,m} = data;
       if (id) {
-        if (delta > 15) return;
-        const m = await getJSON(metaPath(id), {}, true);
-        if (m.youtube_id || m.deleted || ['published','publishing','check_youtube','scheduled'].includes(m.status)) return;
+        if (delta > 15 || m.youtube_id || m.deleted || ['published','publishing','check_youtube','scheduled'].includes(m.status)) return;
         if (!(s.factory || s.if_no_review === 'auto' || m.approved) && (delta > 0 || st.reminded?.[day])) return;
       }
     }
-    if (document.hidden || !cfg.token || !USER || VIEWER() || INFLIGHT.size) return;
-    // Ask the server to evaluate the actual clock and permissions. No direct publish command.
+    if (account !== cfg || document.hidden || !cfg.token || !USER || VIEWER() || INFLIGHT.size) return;
     const sent = await gh(`${repo()}/actions/workflows/${WF}/dispatches`, {
       method:'POST',body:JSON.stringify({ref:'main',inputs:{action:'check',id:'',arg:''}})
     });
-    if (!sent) throw new Error('لم يصل طلب الفحص');
+    if (!sent) throw new Error('dispatch');
     localStorage.setItem(key,String(Date.now())); liveReads.clear();
-    tell('وصل طلب الفحص إلى GitHub · تابع النتيجة من العمليات');
-  } catch (_) { tell('تعذّر تحديث الفحص. راجع رابط صيانة.'); }
-  finally { checking = false; if (button) button.disabled = false; }
+    note('وصل طلب الفحص إلى GitHub · تابع النتيجة من العمليات.');
+  } catch (_) {
+    if (!reviewed) tell('تعذّر تحديث حالة الحلقة. أعد المحاولة عند عودة الاتصال.');
+    note('تعذّر تحديث الفحص. راجع رابط صيانة.');
+  } finally {
+    checking = false;
+    if ($('#clockNow')) $('#clockNow').disabled = false;
+  }
 }
 setInterval(() => clockCheck(), 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) clockCheck(); });
@@ -1501,8 +1551,14 @@ async function vSettings() {
       <div class="mut small" id="nrHint">${s.if_no_review === 'auto' ? 'النشر التلقائي لا يحتاج موافقة. عدّل النسخة قبل رفعها إلى يوتيوب.' : 'يجيك إشعار فيه زر «أوافق». تضغطه وتنتشر في وقتها.'}</div></div>
     <div class="card" id="directClock">
       <div class="row"><b class="grow">فحص موعد النشر</b><span class="chip ok">رفع مباشر</span></div>
-      <div class="mut">يجهّز ركن الحلقة وينتظر موعدك قبل بدء الرفع. يفحص GitHub كل ٥ دقائق حسب توفّر الخدمة، ويفحص التطبيق كل دقيقة وهو مفتوح.</div>
-      <div class="mut small" id="clockStatus" role="status">أراجع سجل الفحص…</div>
+      <div class="mut">يراجع ركن الموعد كل دقيقة والتطبيق مفتوح. إذا نُشرت الحلقة، يكتفي بقراءة حالتها.</div>
+      <div class="mut small" id="clockStatus" role="status">أراجع حالة حلقة اليوم…</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:baseline;font-size:var(--fs-sm)">
+        <span>آخر مراجعة من الجوال</span><b id="clockPhone" style="text-align:end">—</b>
+        <span>آخر فحص في <bdi>GitHub</bdi></span><b id="clockGit" style="text-align:end">—</b>
+        <span>مؤقّت <bdi>Google</bdi></span><a href="https://script.google.com/home/executions" id="clockGoogle" target="${NATIVE() ? '_self' : '_blank'}" rel="noopener noreferrer" style="font-weight:700;text-align:end;text-decoration:underline;color:var(--oktx)">سجل التنفيذ</a>
+      </div>
+      <div class="mut small" id="clockSource">يُحدّث وقت GitHub عند تشغيل فحص على الخادم.</div>
       <div class="btns"><button class="btn sm" id="clockNow">افحص الآن</button><button class="btn sm ghost" id="clockHelp">الفحص والجوال مقفل</button></div>
     </div>
     ${sw('creativeScenes', s.creative_scenes === true, 'كتابة المشاهد الإبداعية', 'يبني التشويق من كلام الراوي ويوقّت لقطات الكاميرا وردود الفعل مع الصوت. ينطبق على المشاهد الجديدة وإعادة الكتابة الكاملة، ويحافظ على ستايل الرسم.')}
