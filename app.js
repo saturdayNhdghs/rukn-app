@@ -355,7 +355,47 @@ async function putRaw(path, b64, msg) {
   throw new Error('تعذر الحفظ، جرب مرة ثانية');
 }
 async function putJSON(path, obj, msg) { const r = await putRaw(path, b64enc(JSON.stringify(obj, null, 1)), msg); pendingReads.delete('f:' + path); CACHE['f:' + path] = { t: Date.now(), v: clone(obj) }; saveCache(); return r; }
-async function updJSON(path, fn, dflt = {}) { const cur = await getJSON(path, dflt, true); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
+// Serialize edits to the shared settings file. On conflict re-read and apply
+// only this change, so editing another option cannot restore an old time.
+let settingsWrites = Promise.resolve();
+function editSettings(change) {
+  const account = cfg;
+  const commit = async () => {
+    const path = 'data/settings.json';
+    for (let i = 0; i < 3; i++) {
+      if (account !== cfg) throw new Error('تغيّر الحساب');
+      const url = repo() + '/contents/' + path;
+      const data = await gh(url + '?ref=main&t=' + Date.now(), {cache:'no-store'});
+      if (account !== cfg || !data?.sha || !data.content) throw new Error('تعذّر قراءة الإعدادات');
+      const obj = JSON.parse(b64dec(data.content));
+      const before = JSON.stringify(obj);
+      const next = change(obj) || obj;
+      let version = data.sha;
+      if (before !== JSON.stringify(next)) {
+        try {
+          const r = await gh(url, {method:'PUT', body:JSON.stringify({message:'app: ' + path,
+            branch:'main', sha:data.sha, content:b64enc(JSON.stringify(next,null,1))})});
+          if (!r?.content?.sha) throw new Error('تعذّر تأكيد الحفظ');
+          version = r.content.sha;
+        } catch (e) {
+          if (i < 2 && /GitHub (409|422)\b/.test(String(e))) continue;
+          throw e;
+        }
+      }
+      if (account !== cfg) throw new Error('تغيّر الحساب');
+      sha[path] = version;
+      pendingReads.delete('f:' + path);
+      CACHE['f:' + path] = { t: Date.now(), v: clone(next) };
+      window.SETTINGS = clone(next);
+      saveCache();
+      return next;
+    }
+  };
+  const write = settingsWrites.then(commit);
+  settingsWrites = write.catch(() => {});
+  return write;
+}
+async function updJSON(path, fn, dflt = {}) { if (path === 'data/settings.json') return editSettings(fn); const cur = await getJSON(path, dflt, true); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
 async function delFile(path) {
   const j = await gh(`${repo()}/contents/${path}?ref=main`); if (!j) return;
   await gh(`${repo()}/contents/${path}`, { method: 'DELETE', body: JSON.stringify({ message: 'app: delete ' + path, sha: j.sha, branch: 'main' }) });
@@ -877,7 +917,7 @@ function enhancePickers() {
     sel.dataset.x = '1'; sel.style.display = 'none';
     const b = document.createElement('button'); b.type = 'button'; b.className = 'field';
     const label = () => { const o = sel.options[sel.selectedIndex]; b.innerHTML = `<span class="grow">${esc(o ? o.text : '')}</span><i class="chev"></i>`; };
-    label(); sel.after(b);
+    sel.addEventListener('sync', label); label(); sel.after(b);
     b.onclick = () => {
       const title = (document.querySelector(`label[for="${sel.id}"]`) || {}).textContent || 'اختر';
       sheet(title, `<div class="opts">${[...sel.options].map(o => `<button type="button" data-v="${esc(o.value)}" class="${o.value === sel.value ? 'on' : ''}"><span class="grow">${esc(o.text)}</span><i class="tick"></i></button>`).join('')}</div>
@@ -892,7 +932,7 @@ function enhancePickers() {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'field';
     const show = () => { const [h, m] = (inp.value || '18:00').split(':').map(Number); const h12 = h % 12 || 12;
       b.innerHTML = `<span class="grow">${arD(h12)}:${arD(String(m).padStart(2, '0'))} ${h < 12 ? 'الصبح' : h < 16 ? 'الظهر' : h < 18 ? 'العصر' : 'المساء'}</span><i class="chev"></i>`; };
-    show(); inp.after(b);
+    inp.addEventListener('sync', show); show(); inp.after(b);
     b.onclick = () => {
       let [h, m] = (inp.value || '18:00').split(':').map(Number); let pm = h >= 12; let h12 = h % 12 || 12;
       sheet('وقت النشر', `<div class="tp"><div class="l">الساعة</div><div class="grid6">${[...Array(12)].map((_, i) => `<button data-h="${i + 1}">${num(i + 1)}</button>`).join('')}</div>
@@ -922,25 +962,77 @@ let SILENT = false;
 function loading() { $('#app').innerHTML = `<main class="noanim"><div class="sk" style="height:34px;width:45%"></div><div class="sk" style="height:200px"></div><div class="sk" style="height:70px"></div><div class="sk" style="height:70px"></div></main>`; }
 
 // ------------------------------------------------------------------ views
-const clockCode = "// ركن | الفحص الاحتياطي لحسابك. احتفظ بالمفتاح في خصائص المشروع فقط.\nconst RUKN_REPOSITORY = 'saturdayNhdghs/rukn';\nconst RUKN_WF = '/actions/workflows/rukn.yml/';\nfunction installRuknClock() {\n  const props = PropertiesService.getScriptProperties();\n  const info = ruknApi_('/actions/workflows/rukn.yml');\n  if (info.state !== 'active') throw new Error('فعّل ملف تشغيل ركن في GitHub أولًا');\n  const s = ruknFile_('settings.json');\n  if (!s) throw new Error('تعذّر قراءة إعدادات ركن');\n  // This test only verifies the connection. Installation does not publish or dispatch.\n  stopRuknClock();\n  ScriptApp.newTrigger('checkRukn').timeBased().everyMinutes(1).create();\n  props.deleteProperty('RUKN_SENT');\n  console.log('تم تثبيت فحص ركن كل دقيقة');\n}\nfunction stopRuknClock() {\n  ScriptApp.getProjectTriggers().forEach(t => {\n    if (t.getHandlerFunction() === 'checkRukn') ScriptApp.deleteTrigger(t);\n  });\n}\nfunction ruknApi_(path, payload) {\n  const token = PropertiesService.getScriptProperties().getProperty('RUKN_KEY');\n  if (!token) throw new Error('أضف RUKN_KEY إلى Script properties');\n  const opts = {method:payload ? 'post' : 'get', followRedirects:false, muteHttpExceptions:true,\n    headers:{Authorization:'Bearer ' + token.trim(),Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}};\n  if (payload) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(payload); }\n  const response = UrlFetchApp.fetch('https://api.github.com/repos/' + RUKN_REPOSITORY + path, opts);\n  const code = response.getResponseCode();\n  if (code < 200 || code >= 300) throw new Error('GitHub ' + code + ' · راجع صلاحيات المفتاح وصلاحيته واسم المستودع');\n  return code === 204 ? {} : JSON.parse(response.getContentText());\n}\nfunction ruknFile_(name) {\n  const data = ruknApi_('/contents/data/' + name + '?ref=main');\n  return JSON.parse(Utilities.newBlob(Utilities.base64Decode(data.content.replace(/\\s/g,''))).getDataAsString('UTF-8'));\n}\nfunction checkRukn() {\n  const lock = LockService.getScriptLock();\n  if (!lock.tryLock(500)) return;\n  try {\n    const props = PropertiesService.getScriptProperties(), now = new Date();\n    const s = ruknFile_('settings.json');\n    const local = Utilities.formatDate(now, s.timezone || 'Asia/Riyadh', 'yyyy-MM-dd HH:mm');\n    const min = t => Number(t.slice(0,2))*60 + Number(t.slice(3,5));\n    const slot = s.publish_time || '18:00';\n    const diff = min(slot) - min(local.slice(11));\n    const day = local.slice(0,10);\n    const lead = Math.max(1, Number(s.review_hours) || 2) * 60 + 150;\n    if (diff > lead || diff < -360) return;\n    const tight = diff <= 15 && diff >= -10;\n    const gap = tight ? 2 : diff < 0 ? 10 : 15;\n    const last = (props.getProperty('RUKN_SENT') || '').split('|');\n    if (last[0] === day + slot && now.getTime()-Number(last[1]) < gap*60000 && !(tight && last[2] !== 'wait')) return;\n    const state = ruknFile_('state.json');\n    const id = (state.days || {})[day];\n    if (id) {\n      if (diff > 15) return;\n      if (!/^[\\w-]+$/.test(id)) throw new Error('معرّف الحلقة غير صالح');\n      const m = ruknFile_('episodes/' + id + '/meta.json');\n      if (m.youtube_id || m.deleted || ['scheduled','published','check_youtube','publishing'].includes(m.status)) return;\n      if (m.status !== 'rendered' && !(m.status === 'failed' && m.failed_action === 'publish' && m.retries < 2)) return;\n      if (!(m.approved || s.factory || s.if_no_review === 'auto') && (diff > 0 || (state.reminded || {})[day])) return;\n    }\n    const runs = ruknApi_(RUKN_WF + 'runs?per_page=12').workflow_runs || [];\n    if (runs.some(r => r.status !== 'completed')) return;\n    // Do not duplicate a recent GitHub check. Use a shorter interval near the deadline.\n    if (runs.some(r => (r.event === 'schedule' || /^check\\b/.test(r.display_title || '')) &&\n        r.conclusion === 'success' && now.getTime() - Date.parse(r.created_at) < (tight ? 60 : 240)*1000)) return;\n    ruknApi_(RUKN_WF + 'dispatches', {ref:'main',inputs:{action:'check',id:'',arg:''}});\n    props.setProperty('RUKN_SENT', [day + slot, String(now.getTime()), tight ? 'wait' : 'regular'].join('|'));\n  } finally { lock.releaseLock(); }\n}\n";
-function clockInstructions() {
-  sheet('الفحص والجوال مقفل', `<div class="clock-help">
-    <p>إذا سبق لك تثبيت المؤقّت، افتح «سجل التنفيذ» من الإعدادات وابحث عن <bdi>checkRukn</bdi>. ظهور عمليات مكتملة متتابعة يعني أن المؤقّت يعمل. قد تمرّ مراجعات من دون إرسال طلب إلى GitHub.</p>
-    <p>يستمر فحص GitHub بعد إغلاق التطبيق، وقد يتأخر. هذا المؤقّت الإضافي يراجع الوقت كل دقيقة ويطلب من ركن فحص الدور عند الحاجة. لا يرفع فيديوهات.</p>
-    <p>١. افتح مشروعًا خاصًا بك في Google Apps Script من المتصفّح. على الجوال اختر «موقع سطح المكتب». الصق الكود مكان المحتوى الافتراضي واحفظه.</p>
-    <div class="btns"><button class="btn sm pri" id="copyClock">نسخ الكود</button><a class="btn sm" target="${NATIVE() ? '_self' : '_blank'}" rel="noopener noreferrer" href="https://script.new/">فتح المشروع</a></div>
-    <p>٢. أنشئ مفتاح GitHub محدودًا بمستودع <bdi>${esc(cfg.repo)}</bdi> فقط، مع <bdi dir="ltr">Actions · Read and write</bdi><br><bdi dir="ltr">Contents · Read-only</bdi>. لا تستخدم مفتاح ركن الأساسي.</p>
-    <a class="btn sm" href="https://github.com/settings/personal-access-tokens/new" rel="noopener noreferrer" target="${NATIVE() ? '_self' : '_blank'}">إنشاء مفتاح محدود</a>
-    <p>٣. في إعدادات المشروع <bdi>Project Settings → Script properties</bdi> أضف <bdi>RUKN_KEY</bdi> وضع المفتاح في القيمة. لا تلصقه داخل الكود ولا تشارك المشروع.</p>
-    <p>٤. شغّل <bdi>installRuknClock</bdi> مرة واحدة ووافق على الأذونات. راقب <bdi>Executions</bdi> للتأكد من نجاح الفحوص. لإيقاف المؤقّت شغّل <bdi>stopRuknClock</bdi>.</p>
-    </div><button class="btn ghost" data-close>إغلاق</button>`, w => {
-      w.querySelector('.sheet').classList.add('clock-sheet');
-      w.querySelector('#copyClock').onclick = () => {
-        const name = cfg.owner + '/' + cfg.repo;
-        if (!/^[\w.-]+\/[\w.-]+$/.test(name)) return toast('راجع اسم المستودع', 'err');
-        copyText(clockCode.replace('saturdayNhdghs/rukn', name));
-      };
+function updateTimes(s) {
+  const [hour, minute] = (s.publish_time || '18:00').split(':').map(Number);
+  const start = Math.max(0, Math.round(hour*60 + minute - Math.max(1,Math.min(12,Number(s.review_hours)||2))*60));
+  $('#startTime').textContent = t12(Math.floor(start/60) + ':' + start%60, true);
+  $('#uploadTime').textContent = t12(s.publish_time, true);
+}
+function bindTimes(s) {
+  const time = $('#pt'), hours = $('#rh'), tag = $('#timeSaved');
+  let confirmed = s;
+  const show = data => {
+    confirmed = data;
+    time.value = data.publish_time || '18:00';
+    hours.value = String(data.review_hours || 2);
+    for (const el of [time,hours]) el.dispatchEvent(new Event('sync'));
+    updateTimes(data);
+  };
+  const change = async event => {
+    const field = event.target === time ? 'publish_time' : 'review_hours';
+    const value = field === 'publish_time' ? time.value : Number(hours.value);
+    if (!value || VIEWER()) return show(confirmed);
+    time.closest('main').dataset.dirty = '1';
+    const lock = b => {
+      time.nextElementSibling.disabled = hours.nextElementSibling.disabled = b;
+      tag.dataset.saving = b ? '1' : '';
+    };
+    lock(true);
+    tag.className = 'chip n';
+    tag.textContent = 'جارٍ الحفظ…';
+    updateTimes({...confirmed,[field]:value});
+    try {
+      const saved = await editSettings(current => ({...current,[field]:value}));
+      if (!tag.isConnected) return;
+      show(saved);
+      tag.className = 'chip ok';
+      tag.textContent = 'محفوظ في GitHub';
+      toast('انحفظ الموعد في GitHub', 'ok');
+      $('#clockStatus').textContent = '';
+      $('#clockSource').textContent = '';
+      $('#clockSource').style.display = 'none';
+      clockCheck();
+    } catch (_) {
+      if (!tag.isConnected) return;
+      show(confirmed);
+      tag.className = 'chip bad';
+      tag.textContent = 'تعذّر تأكيد الحفظ';
+      toast('راجع اتصالك وجرّب تغيير الموعد مرة ثانية', 'err');
+    } finally {
+      lock(false);
+    }
+  };
+  show(s);
+  if (!VIEWER()) {
+    const warn = $('#clockWarning'), log = $('#clockLog');
+    gh(repo() + '/actions/workflows/rukn-clock.yml', {cache:'no-store'}).then(w => {
+      if (!tag.isConnected || w?.state === 'active') return;
+      warn.textContent = w ? 'متابعة الموعد متوقفة. فعّل rukn-clock من سجل الفحص.' :
+        'تعذّر العثور على ملف rukn-clock.yml في GitHub. تأكّد من رفعه إلى مجلد التشغيل.';
+      warn.style.display = '';
+      if (!w) log.href = actionsUrl();
+    }).catch(() => {
+      warn.textContent = 'تعذّر التأكد من تشغيل المتابعة. راجع سجل الفحص.';
+      warn.style.display = '';
     });
+  }
+  time.onchange = hours.onchange = change;
+  tag.readTime = data => {
+    if (tag.dataset.saving) return;
+    show(data);
+    tag.className = 'chip ok';
+    tag.textContent = 'محفوظ في GitHub';
+  };
 }
 function localMinutes(s, date = new Date()) {
   const time = new Intl.DateTimeFormat('en-GB', {timeZone:s.timezone || 'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
@@ -973,22 +1065,38 @@ function clockEpisode(m, s, day, tz, delta) {
 }
 async function clockCheck(manual = false) {
   if (!cfg.token || !USER || VIEWER() || checking || document.hidden) return;
+  const cachedSettings = window.SETTINGS;
+  if (!manual && !$('#clockStatus') && cachedSettings?.publish_time) {
+    try {
+      const ahead = localMinutes(cachedSettings);
+      if (ahead > 60 * Math.max(1,Number(cachedSettings.review_hours || 2)) || ahead < -360) return;
+    } catch (_) { /* Always re-read if the cached time is invalid. */ }
+  }
   const account = cfg;
   const put = (id,t) => { const el = $(id); if (el && account === cfg) el.textContent = t; };
   const tell = t => put('#clockStatus',t);
-  const note = t => put('#clockSource',t);
+  const tag = $('#timeSaved');
+  const note = t => {
+    const el = $('#clockSource');
+    if (el && account === cfg) { el.textContent = t; el.style.display = t ? '' : 'none'; }
+  };
   checking = true;
   if ($('#clockNow')) $('#clockNow').disabled = true;
   let reviewed = false;
   try {
+    const writes = settingsWrites;
+    await writes;
     const s = await getJSON('data/settings.json', null, true);
+    if (writes !== settingsWrites) return;
     if (!s || account !== cfg) throw new Error('settings');
+    if (tag?.isConnected && tag.readTime) tag.readTime(s);
+    window.SETTINGS = clone(s);
     const tz = s.timezone || 'Asia/Riyadh';
     const day = new Intl.DateTimeFormat('en-CA', {timeZone:tz}).format(new Date());
     const delta = localMinutes(s);
     const key = 'rukn_clock_' + repo() + '_' + s.publish_time;
     const urgent = delta <= 15 && delta >= -10;
-    const near = delta <= Math.max(1, Number(s.review_hours || 2)) * 60 + 150 && delta >= -360;
+    const near = delta <= Math.max(1, Number(s.review_hours || 2)) * 60 && delta >= -360;
     if (!manual && !near && !$('#clockStatus')) return;
     const readEpisode = async () => {
       const st = await getJSON('data/state.json', null, true);
@@ -999,28 +1107,25 @@ async function clockCheck(manual = false) {
       return {st,id,m};
     };
     const history = gh(`${repo()}/actions/workflows/${WF}/runs?per_page=20`, {cache:'no-store'}).catch(() => null);
-    // A successful read on the phone does not imply a workflow or a Google trigger ran.
     let data;
     const showReview = async () => {
       data = await readEpisode();
+      if (writes !== settingsWrites || (tag && !tag.isConnected)) return;
       reviewed = true;
-      put('#clockPhone',clockStamp(new Date(),tz,day,true));
       tell(clockEpisode(data.m,s,day,tz,delta));
     };
     if ($('#clockStatus')) await showReview();
     const runs = (await history)?.workflow_runs;
+    if (writes !== settingsWrites || (tag && !tag.isConnected)) return;
     if (!Array.isArray(runs)) throw new Error('actions');
     const checks = runs.filter(r => r.event === 'schedule' || /^check\b/.test(r.display_title || ''));
     const active = runs.find(r => r.status !== 'completed');
     const latest = checks[0];
-    put('#clockGit',clockStamp(latest?.created_at,tz,day));
     if (active) {
       note(checks.includes(active) ? 'فحص ركن قيد التنفيذ في GitHub.' : 'هناك عملية شغّالة. سيُعاد الفحص بعد انتهائها.');
       return;
     }
-    note(!latest ? 'لا يظهر فحص في آخر ٢٠ عملية على GitHub.' :
-      latest.conclusion !== 'success' ? 'آخر فحص في GitHub لم ينجح. راجع رابط الصيانة.' :
-      'قد يعمل مؤقّت Google دون تشغيل GitHub. افتح سجله وابحث عن checkRukn.');
+    note(latest && latest.conclusion === 'failure' ? 'آخر طلب فحص تعثّر. افتح رابط الصيانة.' : '');
     if (!manual) {
       const gap = urgent ? 90000 : 600000;
       if (!near || Date.now() - Number(localStorage.getItem(key) || 0) < gap ||
@@ -1032,7 +1137,7 @@ async function clockCheck(manual = false) {
         if (!(s.factory || s.if_no_review === 'auto' || m.approved) && (delta > 0 || st.reminded?.[day])) return;
       }
     }
-    if (account !== cfg || document.hidden || !cfg.token || !USER || VIEWER() || INFLIGHT.size) return;
+    if (writes !== settingsWrites || account !== cfg || document.hidden || !cfg.token || !USER || VIEWER() || INFLIGHT.size) return;
     const sent = await gh(`${repo()}/actions/workflows/${WF}/dispatches`, {
       method:'POST',body:JSON.stringify({ref:'main',inputs:{action:'check',id:'',arg:''}})
     });
@@ -1040,6 +1145,7 @@ async function clockCheck(manual = false) {
     localStorage.setItem(key,String(Date.now())); liveReads.clear();
     note('وصل طلب الفحص إلى GitHub · تابع النتيجة من العمليات.');
   } catch (_) {
+    if (tag?.isConnected && tag.classList.contains('n') && !tag.dataset.saving) tag.textContent = 'تعذّر التحقّق';
     if (!reviewed) tell('تعذّر تحديث حالة الحلقة. أعد المحاولة عند عودة الاتصال.');
     note('تعذّر تحديث الفحص. راجع رابط صيانة.');
   } finally {
@@ -1546,20 +1652,20 @@ async function vSettings() {
       <a class="btn sm" id="maintenance" href="${esc(actionsUrl())}" target="${NATIVE() ? '_self' : '_blank'}" rel="noopener noreferrer"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14m0-10H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5"/></svg>رابط صيانة</a></div>
     <h2 class="mut">الجدول والمراجعة</h2>
     <div class="card"><label class="l" for="pt">وقت النشر اليومي</label><input type="hidden" data-time id="pt" value="${esc(s.publish_time || '18:00')}">
-      <label class="l" for="rh">مهلة المراجعة قبل النشر (ساعات)</label><input type="number" id="rh" min="1" max="12" value="${esc(s.review_hours || 2)}">
+      <label class="l" for="rh">متى يبدأ الفحص؟</label><select id="rh">${Array.from({length:12},(_,i)=>i+1).map(h=>`<option value="${h}" ${h===+(s.review_hours||2)?'selected':''}>${h===1?'قبل النشر بساعة':h===2?'قبل النشر بساعتين':'قبل النشر بـ '+arD(h)+(h<=10?' ساعات':' ساعة')}</option>`).join('')}</select>
       <span class="l">النشر</span><div class="seg"><button data-nr="wait" class="${s.if_no_review !== 'auto' ? 'on' : ''}">بعد موافقتي</button><button data-nr="auto" class="${s.if_no_review === 'auto' ? 'on' : ''}">تلقائي بدون موافقة</button></div>
       <div class="mut small" id="nrHint">${s.if_no_review === 'auto' ? 'النشر التلقائي لا يحتاج موافقة. عدّل النسخة قبل رفعها إلى يوتيوب.' : 'يجيك إشعار فيه زر «أوافق». تضغطه وتنتشر في وقتها.'}</div></div>
     <div class="card" id="directClock">
-      <div class="row"><b class="grow">فحص موعد النشر</b><span class="chip ok">رفع مباشر</span></div>
-      <div class="mut">يراجع ركن الموعد كل دقيقة والتطبيق مفتوح. إذا نُشرت الحلقة، يكتفي بقراءة حالتها.</div>
-      <div class="mut small" id="clockStatus" role="status">أراجع حالة حلقة اليوم…</div>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:baseline;font-size:var(--fs-sm)">
-        <span>آخر مراجعة من الجوال</span><b id="clockPhone" style="text-align:end">—</b>
-        <span>آخر فحص في <bdi>GitHub</bdi></span><b id="clockGit" style="text-align:end">—</b>
-        <span>مؤقّت <bdi>Google</bdi></span><a href="https://script.google.com/home/executions" id="clockGoogle" target="${NATIVE() ? '_self' : '_blank'}" rel="noopener noreferrer" style="font-weight:700;text-align:end;text-decoration:underline;color:var(--oktx)">سجل التنفيذ</a>
+      <div class="row"><b class="grow">موعد ركن</b><span id="timeSaved" role="status" class="chip n">أتحقّق من الموعد…</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center">
+        <div style="background:var(--s2);padding:12px 3px;border-radius:14px"><span class="l">بدء الفحص</span><b id="startTime">—</b></div>
+        <div style="background:var(--s2);padding:12px 3px;border-radius:14px"><span class="l">بدء الرفع</span><b id="uploadTime">—</b></div>
       </div>
-      <div class="mut small" id="clockSource">يُحدّث وقت GitHub عند تشغيل فحص على الخادم.</div>
-      <div class="btns"><button class="btn sm" id="clockNow">افحص الآن</button><button class="btn sm ghost" id="clockHelp">الفحص والجوال مقفل</button></div>
+      <div class="mut small">يتابع ركن الحلقة على <bdi>GitHub</bdi> حتى والجوال مقفل. يبدأ الرفع في موعدك إذا كانت الحلقة جاهزة. قد يتأخّر تشغيل <bdi>GitHub</bdi>.</div>
+      <div class="small" id="clockStatus" role="status">أراجع حالة حلقة اليوم…</div>
+      <div id="clockWarning" class="small" role="status" style="display:none;color:var(--warn)"></div>
+      <div class="mut small" id="clockSource" style="display:none"></div>
+      <div class="btns"><button class="btn sm" id="clockNow">افحص الآن</button><a class="btn sm ghost" id="clockLog" target="${NATIVE() ? '_self' : '_blank'}" href="${esc(actionsUrl())}/workflows/rukn-clock.yml" rel="noopener noreferrer">سجل الفحص</a></div>
     </div>
     ${sw('creativeScenes', s.creative_scenes === true, 'كتابة المشاهد الإبداعية', 'يبني التشويق من كلام الراوي ويوقّت لقطات الكاميرا وردود الفعل مع الصوت. ينطبق على المشاهد الجديدة وإعادة الكتابة الكاملة، ويحافظ على ستايل الرسم.')}
     ${sw('fac', !!s.factory, 'وضع المصنع', 'تلصق المقاطع بس: يتفرّغ ويترسم على طول، وينشر في وقته بدون مراجعة')}
@@ -1670,13 +1776,13 @@ async function vSettings() {
     }
   };
   $('#clockNow').onclick = () => clockCheck(true);
-  $('#clockHelp').onclick = clockInstructions;
+  bindTimes(s);
   if (!VIEWER()) clockCheck();
   bindSw('fac', v => updJSON('data/settings.json', x => { x.factory = v; return x; }).then(() => toast(v ? 'وضع المصنع شغّال: أي مقطع تضيفه يتجهّز وينشر لحاله' : 'رجعت المراجعة قبل النشر', 'ok')));
   bindSw('tash', v => updJSON('data/settings.json', x => { x.tashkeel = v; return x; }));
   bindSw('ctash', v => updJSON('data/settings.json', x => { x.caption_tashkeel = v; return x; }));
   const dEta = () => { const lead = estMin($('#dSt').value, s.quality_3d, core.styles, core.st, +s.story_seconds || 60);
-    $('#dEta').textContent = `⏱ الرسم ياخذ تقريبًا ${fmtMin(lead)}، فالتجهيز التلقائي يبدأ قبل النشر بـ${fmtMin(lead + 15 + 60 * Math.max(1, +s.review_hours || 2))} عشان تلحق تراجع.`; };
+    $('#dEta').textContent = `الرسم يستغرق تقريبًا ${fmtMin(lead)}. اختر مهلة تكفي للرسم والمراجعة.`; };
   const saveD = (k, v) => { s[k] = v; dEta(); return updJSON('data/settings.json', x => { x[k] = v; return x; }); };
   $('#dSt').onchange = () => saveD('default_style', $('#dSt').value);
   $$('[data-dq]').forEach(b => b.onclick = () => { $$('[data-dq]').forEach(x => x.classList.remove('on')); b.classList.add('on'); saveD('quality_3d', b.dataset.dq); });
@@ -1726,13 +1832,13 @@ async function vSettings() {
   });
   $('#an').onchange = () => { const v = $('#an').value.trim(); if (v) localStorage.setItem('rukn_name', v); else localStorage.removeItem('rukn_name'); document.title = appName(); toast('تغيّر اسم التطبيق'); };
   $('#sv').onclick = async () => {
-    await updJSON('data/settings.json', x => Object.assign(x, { publish_time: $('#pt').value || '18:00', review_hours: Math.max(1, +$('#rh').value || 2), if_no_review: nr,
+    const patch = {
       review_text: $('#rt').classList.contains('on'), alert_threshold: +$('#al').value || 0, llm_provider: pv === 'groq' ? 'groq' : 'claude',
       claude_model: pv === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-haiku-5-5', auto_topic_theme: $('#th').value.trim(), tts_voice: $('#vo').value,
-      brand: $('#br').value.trim() || 'ركن هادئ', default_tags: $('#tg').value.split(/[،,]/).map(t => t.trim()).filter(Boolean), subscribe_line: $('#sub').classList.contains('on') }));
+      brand: $('#br').value.trim() || 'ركن هادئ', default_tags: $('#tg').value.split(/[،,]/).map(t => t.trim()).filter(Boolean), subscribe_line: $('#sub').classList.contains('on') };
+    await updJSON('data/settings.json', x => Object.assign(x,patch));
     toast('انحفظت');
-    window.SETTINGS = { ...s, publish_time: $('#pt').value || '18:00' };
-    clockCheck(true);
+    clockCheck();
   };
   $('#conn').onclick = () => { location.hash = '#setup'; };
 }
