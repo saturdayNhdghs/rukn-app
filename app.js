@@ -853,6 +853,38 @@ async function audioName(id) {
   const f = l.find(x => x.name.startsWith('audio')); return f && f.name;
 }
 
+// Read-only shot notes from the existing episode files. Older plans have no screenplay.
+function shotNotes(plan, tr, i) {
+  const sc = plan.scenes[i], beat = plan.direction?.beats?.[sc.from];
+  const name = id => id === 'narrator' ? 'الراوي' : (plan.characters?.[id]?.name || id || 'غير محدد');
+  const cams = { close: 'قريبة', two: 'ثنائية', wide: 'واسعة', pan: 'متحرّكة' };
+  const framing = c => (cams[c.camera] || 'عامة') + (c.focus && ['close', 'pan'].includes(c.camera) ? ' على ' + name(c.focus) : '');
+  const lines = tr.segments.slice(sc.from, plan.scenes[i+1]?.from ?? tr.segments.length);
+  const item = (label, value) => value ? `<div><b style="color:var(--acc)">${esc(label)}</b><div>${esc(value)}</div></div>` : '';
+  const speech = Array.isArray(sc.dialogue)
+    ? sc.dialogue.map(t => name(t.who) + ' «' + t.quote + '»').join(' · ') || 'سرد بصوت الراوي'
+    : lines.map((_, j) => name(plan.speakers?.[sc.from + j])).join(' · ');
+  const camera = [sc, ...(sc.changes || []).filter(c => c.camera)].map(framing).join(' ثم ');
+  const move = (sc.actors || []).map(a => {
+    const mount = a.mount === 'camel' ? 'على الناقة' : a.mount === 'horse' ? 'على الحصان' : '';
+    const actions = [a.enter && a.enter !== 'none' ? 'يدخل' : '', mount ? 'يركب ' + (a.mount === 'camel' ? 'الناقة' : 'الحصان') : '',
+      Array.isArray(a.x) ? (a.pose === 'run' ? 'ينطلق' : 'يتحرّك') + (a.x[1] > a.x[0] ? ' يمينًا' : ' يسارًا') : '',
+      a.exit && a.exit !== 'none' ? 'يغادر' : ''];
+    return actions.some(Boolean) ? name(a.id) + ' ' + actions.filter(Boolean).join(' ثم ') : '';
+  }).filter(Boolean).join(' · ');
+  const bubbles = (sc.props || []).filter(p => p.type === 'speech').map(p => name(p.on) + ' «' + p.text + '»').join(' · ');
+  return `<div style="display:grid;gap:9px;line-height:1.7;overflow-wrap:anywhere;padding:10px 0 0">
+    ${plan.direction?.review_incomplete ? '<div class="banner">تعذّرت بعض المراجعة الآلية. راجع المتكلمين والصورة.</div>' : ''}
+    ${item('نص المشهد', beat?.text || lines.map(l => l.text).join(' '))}
+    ${item('ما كتبه المخرج', beat?.action)}
+    ${item('الكلام', speech)}
+    ${item('الكاميرا', camera)}
+    ${item('الحركة', move)}
+    ${item('الفقاعات', bubbles)}
+    ${item('فكرة الحلقة', plan.direction?.summary)}
+  </div>`;
+}
+
 async function vEditor(id) {
   const [m, plan, core] = await Promise.all([getMeta(id), getJSON(`data/episodes/${id}/plan.json`), loadCore()]);
   const video = !!m.rendered_at || ['rendered', 'published', 'publishing'].includes(m.status);
@@ -868,7 +900,10 @@ async function vEditor(id) {
       <div class="btns"><button class="btn" id="dlTop">⬇ نزّل الفيديو</button><a class="btn pri" href="#publish=${id}">ارفع على يوتيوب</a></div>` : (m.status === 'rendering' ? '<div class="empty"><span class="spin"></span> يترسم…</div>' : '')) +
     (scenes.length ? `<div class="scenes">${scenes.map((sc, i) => { const t0 = i === 0 ? 0 : ((tr.segments[sc.from] || {}).start || 0);
       return `<button data-sc="${i}" class="${i === 0 ? 'on' : ''}"><b>${num(i + 1)}</b><span class="mut small">${esc(BG_AR[sc.bg] || sc.bg)}${sc.dream ? ' · حلم' : ''}</span><span class="mut small">${fmtT(t0)}</span></button>`; }).join('')}</div>
-    <div class="card"><b id="scT">المشهد ١</b><label class="l" for="req">اطلب تعديل بالكلام</label>
+    <div class="card"><b id="scT">المشهد ١</b>
+      <details style="background:var(--s2);border-radius:12px;padding:10px 12px"><summary style="font-weight:700;cursor:pointer">كيف كُتب هذا المشهد؟</summary>
+        <div id="shotNotes" aria-live="polite">${shotNotes(plan, tr, 0)}</div>
+      </details><label class="l" for="req">اطلب تعديل بالكلام</label>
       <textarea id="req" rows="2" placeholder="مثلاً: خلّ الحرامي يطيح على الأرض"></textarea>
       <div class="pills">${['غيّر الخلفية', 'زِد الحركة', 'خلّ الوجوه أكثر تعبير', 'أضف فقاعة تفكير'].map(x => `<button data-q="${x}">${x}</button>`).join('')}</div>
       <div class="btns"><button class="btn pri" id="apply">طبّق على هذا المشهد</button><button class="btn" id="applyAll">على الحلقة كلها</button></div></div>` : '') +
@@ -887,7 +922,7 @@ async function vEditor(id) {
   const rt = $('#retry'); if (rt) rt.onclick = async () => { const act = m.failed_action || (m.generated && !m.story ? 'topic' : 'render'); rt.disabled = true; rt.innerHTML = '<span class="spin"></span>';
     try { await dispatch(act, id, '', act === 'publish' ? 'رفع الحلقة على يوتيوب' : act === 'topic' ? 'كتابة القصة ورسمها' : 'رسم الحلقة'); toast('بدأ من جديد', 'ok'); route(true); } catch (e) { toast(e.message, 'err'); rt.disabled = false; } };
   const dt = $('#dlTop'); if (dt) dt.onclick = async () => { dt.innerHTML = '<span class="spin"></span>'; await downloadEp(id, m.title); dt.textContent = '⬇ نزّل الفيديو'; };
-  $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); });
+  $$('[data-sc]').forEach(b => b.onclick = () => { $$('[data-sc]').forEach(x => x.classList.remove('on')); b.classList.add('on'); sel = +b.dataset.sc; $('#scT').textContent = 'المشهد ' + num(sel + 1); $('#shotNotes').innerHTML = shotNotes(plan, tr, sel); });
   $$('[data-q]').forEach(b => b.onclick = () => { $('#req').value = b.dataset.q; });
   const askEdit = async (scene) => { const r = $('#req').value.trim(); if (!r) return toast('اكتب التعديل أول'); await dispatch('edit', id, JSON.stringify({ scene, request: r }), 'تعديل: ' + r.slice(0, 30)); $('#req').value = ''; };
   if ($('#apply')) { $('#apply').onclick = () => askEdit(sel); $('#applyAll').onclick = () => askEdit(-1); }
