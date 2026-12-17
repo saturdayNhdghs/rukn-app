@@ -244,3 +244,48 @@ body.viewer #applyAll,body.viewer #approve,body.viewer #now,body.viewer #sched,b
 .ph-cine{height:190px;display:flex;align-items:center;justify-content:center;font-size:42px;color:var(--acc);background:linear-gradient(160deg,var(--card2,#e9dccb),var(--bg))}
 .dna summary{cursor:pointer;color:var(--acc)}
 .dna div{margin-top:6px;line-height:1.6;text-align:left}
+
+/* Live job and milestones */
+.phase-banner.busy{align-items:flex-start;gap:4px;padding:0;background:var(--s1);color:var(--tx);border:1px solid var(--line2);position:relative}
+.phase-open{display:block;text-align:start;padding:14px 16px;border:0;background:transparent;cursor:pointer;width:100%;font-size:var(--fs-sm)}
+.phase-banner .x{position:absolute;inset-inline-end:6px;top:5px}
+.phase-caption{display:block;font-weight:700;font-size:var(--fs-xs);color:var(--mut);padding-inline-end:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phase-live{display:block;line-height:1.6}
+.phase-open .phase-live{padding-top:10px}
+.phase-row,.phase-step{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.phase-row b{font-size:var(--fs-lg)}
+.phase-row .phase-pct{color:var(--oktx);font-size:20px}
+.phasebar{display:block;border-radius:10px;background:var(--line);height:8px;overflow:hidden;margin:7px 0}
+.phasebar i{display:block;border-radius:10px;height:100%;background:var(--acc)}
+.phase-amount,.phase-note{display:block;font-size:var(--fs-sm);color:var(--tx2)}
+.phase-note{font-weight:700}
+.phase-foot{color:var(--mut);margin-top:10px;font-size:var(--fs-xs);border-top:1px solid var(--line);padding-top:10px;flex-wrap:wrap}
+.phase-foot b,.phase-done{color:var(--oktx);font-size:var(--fs-sm);font-weight:700}
+.phase-sheet{max-height:89vh;overflow-y:auto;overscroll-behavior:contain;gap:12px}
+.phase-sheet>*{flex-shrink:0}
+.phase-sheet .proc{border:0;padding:0 0 12px}
+.phase-sheet .proc .grow{overflow-wrap:anywhere}
+.phase-sheet .phase-live{background:var(--s3);border:1px solid var(--line);border-radius:var(--rad-s);padding:12px 14px}
+.phase-list{margin-top:12px}
+.phase-step{position:relative;min-height:40px;font-size:var(--fs-sm);gap:10px}
+.phase-step small{font-size:var(--fs-xs);color:var(--mut)}
+.phase-step:not(:last-child)::before{content:'';position:absolute;inset-inline-start:11px;top:50%;width:2px;height:100%;background:var(--line2)}
+.phase-mark{position:relative;z-index:1;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--okbg);color:var(--oktx);font-weight:bold}
+.phase-step.is-now,.phase-step.is-now small{font-weight:bold;color:var(--oktx)}
+.phase-step.is-now .phase-mark{background:var(--acc);color:var(--onacc)}
+.phase-mark .spin{width:13px;height:13px;border-width:2px}
+.phase-live.is-err,.phase-step.is-err,.phase-step.is-err small{color:var(--warn)}
+.phase-step.is-err .phase-mark{color:var(--warn);background:var(--badbg)}
+.phase-sheet .btn.ghost{background:var(--s1)}
+#maintenance svg{flex-shrink:0}
+body.viewer #directClock{display:none}
+@media (prefers-reduced-motion:reduce){.phase-mark .spin{animation:none}}
+
+#directClock .btn{height:auto;min-height:42px;line-height:1.6;padding:6px 8px}
+#clockStatus{color:var(--oktx);border-top:1px solid var(--line);padding-top:10px}
+.clock-sheet{max-height:91vh;gap:10px}
+.clock-help{overflow-y:auto;overscroll-behavior:contain;font-size:var(--fs-sm);line-height:1.85;padding:0 2px}
+.clock-help p{margin:4px 0 12px}
+.clock-help .btn,.clock-help .btns{margin-bottom:12px}
+.clock-help bdi{font-weight:700;color:var(--oktx)}
+.clock-sheet>[data-close]{flex-shrink:0}
