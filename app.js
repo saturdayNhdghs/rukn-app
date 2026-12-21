@@ -533,7 +533,7 @@ function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 
 }
 const ACT_AR = { check: 'فحص موعد النشر', process: 'تفريغ مقطع', topic: 'كتابة قصة ورسمها', prepare: 'تجهيز حلقة اليوم', render: 'رسم حلقة', replan: 'رسم حلقة من جديد',
   edit: 'تعديل حلقة', remix: 'تعديل الصوت', publish: 'رفع على يوتيوب', style: 'تحليل ستايل', style_test: 'صورة تجربة', cine_demo: 'صور الستايلات', remind: 'تذكير', alert: 'تنبيه', tick: 'فحص الجدول' };
-const HEAVY = new Set(['process', 'topic', 'render', 'replan', 'edit', 'remix', 'publish', 'prepare']);
+const HEAVY = new Set(['process', 'topic', 'render', 'replan', 'edit', 'remix', 'revoice', 'publish', 'prepare']);
 const PHASE = {
   audio: 'استلام الصوت', transcribe: 'تفريغ الصوت', correct: 'تدقيق النص', story: 'كتابة القصة', narrate: 'تسجيل الراوي',
   load: 'قراءة ملفات الحلقة', script: 'كتابة المشاهد', stage: 'توزيع الأدوار واللقطات', review: 'مراجعة الحوار والحركة',
@@ -1369,6 +1369,7 @@ async function vEditor(id) {
       <div class="mut small" id="eta"></div>${m.engine_used === 'free' && m.cine_why ? `<div class="banner">انرسمت بالمحرك المجاني بدل السينمائي: ${esc(m.cine_why)}</div>` : ''}${m.gen_cost ? `<div class="mut small">✦ الصور والفيديو السينمائي: ${(m.gen_cost.usd * 3.75).toFixed(2)} ريال (صور ${((m.gen_cost.img + (m.gen_cost.retries || 0)) * 3.75).toFixed(2)} · فيديو ${(m.gen_cost.video * 3.75).toFixed(2)})</div>` : ''}${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
     <div class="card"><span class="l">المؤثرات الصوتية في هذي الحلقة</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-esx="${v}" class="${(m.sfx_level || core.s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <button class="btn" id="remix">طبّق على الصوت بس (دقيقتين)</button><div class="mut small">يغيّر الصوت بدون ما يعيد رسم الحلقة.</div></div>
+    ${m.story ? `<div class="card"><button class="btn" id="revoice">🎙 أعد صوت الراوي بس</button><div class="mut small">يسجّل القصة من جديد بصوت ElevenLabs (لو المفتاح موجود) ويرسمها بنفس المشاهد، بدون ما يكتب قصة جديدة.</div></div>` : ''}
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
   mountPlayers();
@@ -1393,6 +1394,7 @@ async function vEditor(id) {
     try { await updJSON(metaPath(id), x => ({ ...x, sfx_level: esx })); await dispatch('remix', id, '', 'تعديل الصوت', 2); toast('بيتعدّل الصوت خلال دقيقتين', 'ok'); }
     catch (e) { toast(e.message, 'err'); } b.disabled = false; b.textContent = 'طبّق على الصوت بس (دقيقتين)'; };
   $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم', expectNow()); };
+  const rv = $('#revoice'); if (rv) rv.onclick = async () => { await saveMeta(); await dispatch('revoice', id, '', 'إعادة صوت الراوي', expectNow() + 2); };
   $('#replan').onclick = async () => { if (!await ask('بيرسم المشاهد من الصفر، وتعديلاتك على المشاهد بتروح. أكمل؟', 'ارسمها من جديد', true)) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
   const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة', expectNow() + 1); };
 }
@@ -1688,9 +1690,9 @@ async function vSettings() {
       <div class="mut small">هايكو رخيص ويكفي. سونيت أذكى بس أغلى. المجاني ببلاش.</div></div>
     <div class="card"><label class="l" for="th">موضوع القصص التلقائية</label><input type="text" id="th" value="${esc(s.auto_topic_theme || '')}">
       <label class="l" for="vo">صوت الراوي</label><select id="vo">${[['ar-SA-HamedNeural', 'حامد (سعودي، رجالي)'], ['ar-SA-ZariyahNeural', 'زارية (سعودية، نسائي)'], ['ar-EG-ShakirNeural', 'شاكر (مصري، رجالي)'], ['ar-AE-HamdanNeural', 'حمدان (إماراتي، رجالي)'], ['ar-KW-FahedNeural', 'فهد (كويتي، رجالي)']].map(([v, t]) => `<option value="${v}" ${s.tts_voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <span class="l">نوع الراوي</span><div class="seg"><button data-nar="edge" class="${s.narrator !== 'eleven' ? 'on' : ''}">مايكروسوفت · مجاني</button><button data-nar="eleven" class="${s.narrator === 'eleven' ? 'on' : ''}">ElevenLabs · أطبع</button></div>
-      <div id="elBox" style="display:${s.narrator === 'eleven' ? 'flex' : 'none'};flex-direction:column;gap:8px">
-        <label class="l" for="elv">رقم الصوت (Voice ID) من ElevenLabs</label><div class="row"><input type="text" id="elv" dir="ltr" value="${esc(s.eleven_voice || '')}" placeholder="مثلاً: 21m00Tcm4TlvDq8ikWAM" class="grow"><button class="btn sm" id="elvSv">احفظ</button></div>
+      <span class="l">نوع الراوي</span><div class="seg"><button data-nar="edge" class="${s.narrator === 'edge' ? 'on' : ''}">مايكروسوفت · مجاني</button><button data-nar="eleven" class="${s.narrator !== 'edge' ? 'on' : ''}">ElevenLabs · أطبع</button></div>
+      <div id="elBox" style="display:${s.narrator !== 'edge' ? 'flex' : 'none'};flex-direction:column;gap:8px">
+        <label class="l" for="elv">رقم الصوت (Voice ID) من ElevenLabs</label><div class="row"><input type="text" id="elv" dir="ltr" value="${esc(s.eleven_voice || '')}" placeholder="فاضي = يختار صوت لحاله" class="grow"><button class="btn sm" id="elvSv">احفظ</button></div>
         <div class="mut small">اختر صوت خليجي من <a href="https://elevenlabs.io/app/voice-library?language=ar" target="_blank">مكتبة الأصوات</a> واضغط عليه، وانسخ الـ Voice ID. والمفتاح تحطه تحت في «الربط بالخدمات». المجاني فيه ١٠ دقايق بالشهر ولا يسمح بالاستخدام التجاري، وللقنوات المربحة تحتاج اشتراك Starter. ولو صار فيه مشكلة، يرجع للصوت المجاني لحاله.</div></div>
       <span class="l">رتم الراوي</span><div class="seg">${PACES.map(([v, t]) => `<button data-tp="${v}" class="${(s.tts_pace || 'normal') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     <div class="card"><span class="l">المؤثرات الصوتية</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-sx="${v}" class="${(s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
