@@ -1,16 +1,20 @@
 // ---------------- الاستوديو v2: character editor (PES layout, app colours), picture → 3D model, bulk import, fetch from the internet ----------------
+const PROP_AR = {"table": "طاولة", "round_table": "طاولة دائرية", "chair": "كرسي", "stool": "كرسي بار", "sofa": "كنبة", "armchair": "كرسي كنب", "bed": "سرير", "nightstand": "كوميدينة وأباجورة", "desk": "مكتب", "bookshelf": "رف كتب", "counter": "كاونتر مطبخ", "fridge": "ثلاجة", "plant": "نبتة", "cactus": "صبارة", "floor_lamp": "أباجورة طويلة", "tv": "تلفزيون وطاولته", "school_desk": "طاولة طالب", "clinic_bed": "سرير عيادة", "jalsa": "جلسة أرضية", "coffee_set": "دلة وفناجيل", "palm": "نخلة", "tree": "شجرة", "bush": "شجيرة", "rock": "صخرة", "bench": "كرسي حديقة", "street_lamp": "عمود إنارة", "tent": "خيمة بيت شعر", "campfire": "نار حطب", "stall": "بسطة سوق", "crate": "صندوق فواكه", "jar": "جرّة فخار", "goods_shelf": "رف بقالة", "cashier": "كاشير", "car": "سيارة", "goal": "مرمى كورة", "espresso": "كاونتر كوفي", "lantern": "فانوس", "fence": "سياج", "umbrella": "شمسية بحر", "boat": "قارب خشبي", "board": "سبورة", "tea_tray": "صينية شاي"};
 // Loaded after app.js and uses its helpers (gh, putRaw, getJSON, updJSON, dispatch, sheet, page, toast, esc, rawURL, SK, SST, STUDIO).
 // The 3D builder (three.js + our cartoon builder) is studio3d.js, the same file the engine uses on GitHub, so models match.
 (() => {
   SST.queued = ['بالدور', 'warn'];
   if (!SK.some(k => k[0] === 'motion')) SK.push(['motion', 'حركات', '🎬'], ['story', 'قصص', '📖']);
+  // the studio style: the story acted by the studio's own characters (only this style reads the studio)
+  if (typeof TOON !== 'undefined' && !TOON.some(x => x.id === 'studio3d')) TOON.unshift({ id: 'studio3d', name: '★ استوديو 3D (شخصياتي)', desc: 'قصتك تمثّلها شخصيات الاستوديو بتعابيرها وحركاتها في أماكنه، بكاميرا سينمائية، مجاني', rec: true, status: 'ready', builtin: true, engine: 'studio3d' });
+  if (typeof estMin === 'function' && !window._estStudio) { const _est = estMin; window._estStudio = true; window.estMin = (sid, q, styles, st, lenSec = 60) => sid === 'studio3d' ? Math.round(22 * Math.max(0.25, lenSec / 60)) + 4 : _est(sid, q, styles, st, lenSec); }
   if (typeof ACT_AR === 'object') Object.assign(ACT_AR, { studio_build: 'بناء مجسم في الاستوديو', studio_fetch: 'جلب صورة من النت للاستوديو' });
   const KAR = { char: 'شخصية', outfit: 'ملابس', place: 'مكان', prop: 'غرض', animal: 'حيوان', face: 'تعبير', motion: 'حركة', story: 'قصة' };
   const BUILDABLE = new Set(['char', 'outfit', 'place', 'prop', 'animal']);
   const can = () => !USER || USER.role !== 'viewer';
   const ver = (x) => encodeURIComponent(x.updated || x.built || '');
   const thumbOf = (x) => x.thumb ? rawURL(x.thumb) + '?v=' + ver(x) : ((x.files || []).find(f => isImg(f.name)) ? rawURL((x.files || []).find(f => isImg(f.name)).path) : '');
-  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=8'));
+  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=10'));
   const loadScript = (src) => new Promise((ok, no) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('ما قدرت أحمّل مكتبة من النت')); document.head.appendChild(s); });
   const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', ZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
   // ids stay plain latin letters so file paths on GitHub never need encoding
@@ -143,12 +147,14 @@
         <button class="stx-act" id="sxWeb"><i>🌐</i><span>جيبه من النت<small>اكتب اسمه ويبنيه</small></span></button>
         <button class="stx-act" id="sxBulk"><i>📦</i><span>استيراد مجموعة<small>صور + إكسل أو zip</small></span></button>
         <button class="stx-act" id="sxOutfit"><i>👕</i><span>صمّم ملابس<small>طقم جاهز تلبّسه أي شخصية</small></span></button>
+        ${items.some(x => x.library === 'places3d') ? '' : `<button class="stx-act big" id="sxPlaces" style="grid-column:1/-1"><i>🏙️</i><span>ركّب الأماكن الجديدة<small>٢٦ مكان ثلاثي الأبعاد بألوان مرتبة (مطبخ، مجلس، كوفي، صحراء، كورنيش، سوق...) و٤٢ غرض لحالها. مجاني</small></span></button>`}
+        <button class="stx-act" id="sxRedraw" style="grid-column:1/-1"><i>🎨</i><span>حدّث رسم الاستوديو<small>يعيد رسم كل الشخصيات والأغراض بالشكل الجديد (الشعر، الجزمات، العيون، الأكتاف). مجاني، تقريبًا ٢٠ دقيقة</small></span></button>
         ${items.some(x => x.library === 'starter') ? '' : `<button class="stx-act big" id="sxLib" style="grid-column:1/-1"><i>📚</i><span>ركّب مكتبة البداية<small>٢٥ شخصية بقصصها، ٢٥ تعبير، ٢٧ حركة، أطقم، أغراض، حيوانات، أماكن من النت، وقصص</small></span></button>`}</div>` : ''}</div>
       <div class="stx-tabs">${SK.map(([k, t, e]) => `<button data-sk="${k}" class="${k === studioKind ? 'on' : ''}">${e} ${t} <b>${items.filter(x => x.kind === k).length}</b></button>`).join('')}</div>
       <div class="stx-search"><span>⌕</span><input type="search" id="sq" placeholder="دوّر في ${esc(kindName)} بالاسم أو الوصف" value="${esc(studioQ)}"></div>
       ${list.length ? `<div class="stx-grid">${list.map(card).join('')}</div>`
         : q ? `<div class="card" style="text-align:center;gap:10px"><b>ما لقيت «${esc(studioQ)}» في ${esc(kindName)}</b>${anyQ.length ? `<div class="mut small">لقيته في: ${[...new Set(anyQ.map(x => KAR[x.kind]))].join('، ')}</div>` : ''}
-            ${can() ? `<div class="btns">${['prop', 'animal', 'place'].includes(studioKind) ? `<button class="btn pri" id="sxFetchQ">🌐 جيبه من النت وابنيه</button>` : `<button class="btn pri" id="sxDescQ">🪄 صمّمه من الاسم</button>`}</div>` : ''}</div>`
+            ${can() ? `<div class="btns">${['prop', 'animal'].includes(studioKind) ? `<button class="btn pri" id="sxFetchQ">🌐 جيبه من النت وابنيه</button>` : `<button class="btn pri" id="sxDescQ">🪄 صمّمه من الاسم</button>`}</div>` : ''}</div>`
         : `<div class="card mut" style="text-align:center;padding:28px">ما فيه ${esc(kindName)} للحين.</div>`}
       <div class="card" id="elCard" style="gap:8px"><b>🎙 اختبار ElevenLabs</b><div class="mut small">يجرب الصوت بنفس طريقة الحلقة بالضبط، بجملة قصيرة (تقريبًا ٨٠ حرف من رصيدك)، قبل لا تسوي حلقة.</div><div id="elRes"></div>${can() ? '<button class="btn" id="elRun">🎙 شغّل الاختبار</button>' : ''}</div>`, 'studio');
     $$('[data-sk]').forEach(b => b.onclick = () => { studioKind = b.dataset.sk; vStudio(); });
@@ -161,8 +167,12 @@
       const when = r.time ? new Date(r.time).toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }) : '';
       el.innerHTML = `<div class="banner ${r.ok ? 'ok' : 'bad'}">${r.ok ? '✅' : '⚠️'} ${esc(r.summary || '')}<div class="small" style="opacity:.75">آخر اختبار: ${esc(when)}</div></div>
         ${r.sample ? `<audio src="${esc(rawURL(r.sample))}?v=${encodeURIComponent(r.time || '')}" controls preload="none" style="width:100%"></audio>` : ''}
-        <div style="display:flex;flex-direction:column;gap:4px">${(r.steps || []).map(st => `<div class="small" style="display:flex;gap:6px"><span>${st.ok ? '✅' : '⚠️'}</span><span><b>${esc(st.name)}:</b> ${esc(st.detail)}</span></div>`).join('')}</div>`; }).catch(() => { });
+        ${r.ok && can() ? '<button class="btn pri" id="elVoices">🔊 سجّل أصوات كل الشخصيات</button>' : ''}
+        <div style="display:flex;flex-direction:column;gap:4px">${(r.steps || []).map(st => `<div class="small" style="display:flex;gap:6px"><span>${st.ok ? '✅' : '⚠️'}</span><span><b>${esc(st.name)}:</b> ${esc(st.detail)}</span></div>`).join('')}</div>`;
+      const vb = $('#elVoices'); if (vb) vb.onclick = async () => { if (!await ask('أسجّل صوت لكل شخصية ما لها صوت؟ كل شخصية تاخذ تقريبًا ٤٠ حرف من رصيد ElevenLabs.', 'سجّل')) return; try { await dispatch('studio_voice', '', '', 'أصوات الشخصيات'); toast('بدأ التسجيل، يوصلك إشعار لما يخلص', 'ok'); } catch (e) { toast(e.message, 'err'); } }; }).catch(() => { });
     on('sxLib', async () => { if (!await ask('أركّب مكتبة البداية؟ لازم يكون ملف starter.json مرفوع في data/library. الشخصيات والتعابير والحركات مجانية، والأماكن من النت تقريبًا ١٠ هللات للمكان.', 'ركّبها')) return; try { await dispatch('studio_import', '', 'data/library/starter.json', 'تركيب مكتبة البداية'); toast('بدأ التركيب. ياخذ تقريبًا ربع ساعة ويوصلك إشعار', 'ok'); } catch (e) { toast(e.message, 'err'); } }); on('sxWeb', () => fromWeb('', studioKind)); on('sxBulk', () => bulkImport());
+    on('sxPlaces', async () => { if (!await ask('أركّب الأماكن الجديدة؟ لازم يكون ملف places3d.json مرفوع في data/library. الأماكن القديمة اللي بنفس الأسماء تتبدّل بالجديدة (المزرعة تبقى). مجاني بدون ذكاء اصطناعي.', 'ركّبها')) return; try { await dispatch('studio_import', '', 'data/library/places3d.json', 'تركيب الأماكن الجديدة'); toast('بدأ التركيب. ياخذ تقريبًا ١٠ دقايق ويوصلك إشعار', 'ok'); } catch (e) { toast(e.message, 'err'); } });
+    on('sxRedraw', async () => { if (!await ask('أعيد رسم كل شي في الاستوديو بالشكل الجديد؟ ما يغيّر التصاميم، بس الصور والمجسمات. مجاني، ياخذ تقريبًا ٢٠ دقيقة.', 'حدّث')) return; try { await dispatch('studio_redraw', '', '', 'رسم الاستوديو من جديد'); toast('بدأ التحديث. يوصلك إشعار لما يخلص', 'ok'); } catch (e) { toast(e.message, 'err'); } });
     on('sxFetchQ', () => fromWeb(studioQ, studioKind)); on('sxDescQ', () => fromWeb(studioQ, studioKind));
     $$('[data-open]').forEach(c => c.onclick = () => { const x = items.find(z => z.id === c.dataset.open); x && (x.kind === 'char' && x.status === 'ready' ? charCard(x, items) : x.kind === 'story' ? storyCard(x, items) : itemSheet(x)); });
     if (items.some(x => x.status === 'building' || x.status === 'queued')) { clearTimeout(window._stxPoll); window._stxPoll = setTimeout(() => { if (location.hash.startsWith('#studio') && !document.querySelector('.sheet-bg,#ped')) vStudio(); }, 20000); }
@@ -180,6 +190,7 @@
       <div class="stx-row"><span class="chip">${esc(KAR[x.kind] || '')}</span><span class="chip ${x.status === 'ready' ? 'ok' : x.status === 'fix' ? 'bad' : 'n'}">${esc((SST[x.status || 'new'] || SST.new)[0])}</span>${x.mode === 'pro' ? '<span class="chip">💎 احترافي</span>' : ''}</div>
       ${x.error ? `<div class="banner bad">${esc(x.error)}</div>` : ''}
       ${x.desc ? `<div class="mut">${esc(x.desc)}</div>` : ''}
+      ${x.kind === 'place' ? '<div id="ixProps"></div>' : ''}
       ${x.mode === 'pro' && (x.pro_notes || []).length ? `<div class="card" style="padding:10px;gap:4px"><b style="font-size:13px">💎 وش صلّح في البناء الاحترافي</b>${x.pro_notes.map((n, i) => `<div class="mut small">${i + 1}. ${esc(n)}</div>`).join('')}</div>` : ''}
       ${x.source && x.source.page ? `<div class="mut small">الصورة من ${esc(x.source.from || 'النت')}: «${esc(x.source.title || '')}» تصوير ${esc(x.source.creator || 'غير معروف')} · رخصة ${esc(x.source.license || '')} · <a href="${esc(x.source.page)}" target="_blank" rel="noopener">المصدر ↗</a></div>` : ''}
       ${can() ? `<div class="btns" style="flex-wrap:wrap">
@@ -188,10 +199,12 @@
         <div class="btns">${glb ? `<a class="btn" href="${esc(rawURL(glb.path))}" target="_blank" rel="noopener" download>⬇️ نزّل المجسم GLB</a>` : ''}<button class="btn ghost" id="ixInfo">✎ الاسم والوصف والملفات</button></div>` : ''}
       <button class="btn ghost" data-close>سكّر</button></div>`, (w, close) => {
       const q1 = (s) => w.querySelector(s);
+      if (x.kind === 'place' && x.spec_path && q1('#ixProps')) fetch(rawURL(x.spec_path) + '?v=' + ver(x)).then(r => r.json()).then(sp => { if (!sp.dressing || !sp.dressing.length) return;
+        const nm = sp.dressing.map(d => d.prop ? (PROP_AR[d.prop] || d.prop) : '').filter(Boolean);
+        q1('#ixProps').innerHTML = `<div class="card" style="padding:10px;gap:6px"><b style="font-size:13px">🪑 الأغراض في هذا المكان (كل واحد لحاله)</b><div class="stx-row" style="flex-wrap:wrap">${[...new Set(nm)].map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div><div class="mut small">${sp.set === 'outdoor' ? 'مكان خارجي' : sp.set === 'sweep' ? 'خلفية استوديو' : 'مكان داخلي'} · ثلاثي الأبعاد</div></div>`; }).catch(() => { });
       if (q1('#ixEdit')) q1('#ixEdit').onclick = () => { close(); openEditor(x, x.kind); };
       if (q1('#ixInfo')) q1('#ixInfo').onclick = () => { close(); studioItem(x, {}); };
       w.querySelectorAll('[data-build]').forEach(b => b.onclick = async () => { const pro = b.dataset.build === 'pro';
-        if (x.kind === 'place' && !(x.files || []).some(f => isImg(f.name) && !/thumb|preview|backdrop/.test(f.name))) return toast('المكان يحتاج صورة: ارفع صورة من «الاسم والوصف والملفات» أو خلّه يجيبها من النت', 'err');
         try { x.status = 'queued'; x.error = ''; x.pro = pro; await saveItem(x); await dispatch('studio_build', x.id, pro ? 'pro' : 'quick', (pro ? 'بناء احترافي «' : 'بناء «') + (x.name || KAR[x.kind]) + '»'); close(); toast(pro ? 'بدأ البناء الاحترافي. ياخذ ٥ إلى ١٠ دقايق ويوصلك إشعار' : 'بدأ البناء. يوصلك إشعار لما يجهز (دقيقة إلى ثلاث)', 'ok'); vStudio(); }
         catch (e) { toast(e.message, 'err'); }
       });
@@ -305,7 +318,7 @@
       q1('#fwGo').onclick = async () => {
         const nm = q1('#fwN').value.trim(); if (!nm) return toast('اكتب الاسم', 'err');
         try { const x = { id: newId(nm), kind, name: nm, desc: q1('#fwD').value.trim(), tags: [], colors: [], files: [], status: 'queued', source_wanted: 'web', pro: pro && PRO_KINDS.has(kind) };
-          await saveItem(x); await dispatch(kind === 'char' || kind === 'outfit' ? 'studio_build' : 'studio_fetch', x.id, kind === 'char' || kind === 'outfit' ? (x.pro ? 'pro' : 'quick') : '', 'تجهيز «' + nm + '»');
+          await saveItem(x); await dispatch(kind === 'char' || kind === 'outfit' || kind === 'place' ? 'studio_build' : 'studio_fetch', x.id, kind === 'char' || kind === 'outfit' ? (x.pro ? 'pro' : 'quick') : '', 'تجهيز «' + nm + '»');
           studioKind = kind; studioQ = ''; close(); toast('بدأ. يوصلك إشعار لما يجهز', 'ok'); vStudio(); }
         catch (e) { toast(e.message, 'err'); }
       };

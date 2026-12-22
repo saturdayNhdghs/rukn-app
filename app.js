@@ -533,7 +533,7 @@ function chooser({ title, styles, st, s, cur = {}, withLength = false, okText = 
 }
 const ACT_AR = { check: 'فحص موعد النشر', process: 'تفريغ مقطع', topic: 'كتابة قصة ورسمها', prepare: 'تجهيز حلقة اليوم', render: 'رسم حلقة', replan: 'رسم حلقة من جديد',
   edit: 'تعديل حلقة', remix: 'تعديل الصوت', publish: 'رفع على يوتيوب', style: 'تحليل ستايل', style_test: 'صورة تجربة', cine_demo: 'صور الستايلات', remind: 'تذكير', alert: 'تنبيه', tick: 'فحص الجدول' };
-const HEAVY = new Set(['process', 'topic', 'render', 'replan', 'edit', 'remix', 'revoice', 'publish', 'prepare']);
+const HEAVY = new Set(['process', 'topic', 'render', 'replan', 'edit', 'remix', 'revoice', 'publish', 'prepare', 'voice_line']);
 const PHASE = {
   audio: 'استلام الصوت', transcribe: 'تفريغ الصوت', correct: 'تدقيق النص', story: 'كتابة القصة', narrate: 'تسجيل الراوي',
   load: 'قراءة ملفات الحلقة', script: 'كتابة المشاهد', stage: 'توزيع الأدوار واللقطات', review: 'مراجعة الحوار والحركة',
@@ -1370,6 +1370,13 @@ async function vEditor(id) {
     <div class="card"><span class="l">المؤثرات الصوتية في هذي الحلقة</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-esx="${v}" class="${(m.sfx_level || core.s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <button class="btn" id="remix">طبّق على الصوت بس (دقيقتين)</button><div class="mut small">يغيّر الصوت بدون ما يعيد رسم الحلقة.</div></div>
     ${m.story ? `<div class="card"><button class="btn" id="revoice">🎙 أعد صوت الراوي بس</button><div class="mut small">يسجّل القصة من جديد بصوت ElevenLabs (لو المفتاح موجود) ويرسمها بنفس المشاهد، بدون ما يكتب قصة جديدة.</div></div>` : ''}
+    ${m.story && video && (tr.segments || []).length ? `<details class="card" id="linesCard"><summary style="font-weight:700;cursor:pointer">🎙 السطور: أعد صوت سطر واحد بس</summary>
+      <div class="mut small" style="margin:6px 0">لو سطر طلع نطقه غلط، صحّح الكلام إذا تبي (بالتشكيل لو تحب) واضغط «أعد السطر». يتسجل هذا السطر لحاله ويركب مكانه بنفس طوله، والفيديو ما ينرسم من جديد (تقريبًا دقيقة).</div>
+      ${(m.line_redo || []).length ? `<div class="mut small">انعاد قبل: ${[...new Set(m.line_redo.map(x => x.i + 1))].map(n => num(n)).join('، ')}</div>` : ''}
+      <div style="display:grid;gap:8px">${tr.segments.map((g, i) => `<div style="display:grid;gap:6px;background:var(--s2);border-radius:12px;padding:8px 10px">
+        <div style="display:flex;gap:8px;align-items:center"><b>${num(i + 1)}</b><span class="mut small">${fmtT(g.start)}</span><span style="flex:1"></span><button class="btn ghost" data-lplay="${i}" style="padding:4px 10px">▶ اسمعه</button></div>
+        <textarea rows="2" data-ltext="${i}" style="min-height:0">${esc(g.text)}</textarea>
+        <button class="btn" data-lredo="${i}">🎙 أعد هذا السطر</button></div>`).join('')}</div></details>` : ''}
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
     null, m.status === 'rendered' || m.status === 'failed' ? `<div class="btns"><a class="btn pri" href="#publish=${id}">التالي: النشر</a></div>` : '');
   mountPlayers();
@@ -1395,6 +1402,15 @@ async function vEditor(id) {
     catch (e) { toast(e.message, 'err'); } b.disabled = false; b.textContent = 'طبّق على الصوت بس (دقيقتين)'; };
   $('#save').onclick = async () => { await saveMeta(); await dispatch('render', id, '', 'إعادة الرسم', expectNow()); };
   const rv = $('#revoice'); if (rv) rv.onclick = async () => { await saveMeta(); await dispatch('revoice', id, '', 'إعادة صوت الراوي', expectNow() + 2); };
+  // one line: listen to it in the video, then record only that line again
+  $$('[data-lplay]').forEach(b => b.onclick = async () => { const g = tr.segments[+b.dataset.lplay], el = $('.player'); if (!el) return;
+    if (!el.querySelector('video')) { el.click(); for (let k = 0; k < 40 && !el.querySelector('video'); k++) await new Promise(r => setTimeout(r, 250)); }
+    const v = el.querySelector('video'); if (!v) return; const off = +m.intro_dur || 0; v.currentTime = g.start + off; v.play(); clearInterval(v._lt); v._lt = setInterval(() => { if (v.currentTime >= g.end + off + 0.15) { v.pause(); clearInterval(v._lt); } }, 100); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  $$('[data-lredo]').forEach(b => b.onclick = async () => { const i = +b.dataset.lredo, txt = $(`[data-ltext="${i}"]`).value.trim(); if (!txt) return toast('السطر فاضي');
+    if (!await ask(`أعيد تسجيل السطر ${num(i + 1)} بس؟ ياخذ تقريبًا ${num(txt.length)} حرف من رصيد ElevenLabs، والفيديو يبقى مثل ما هو.`, 'أعد السطر')) return;
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { await dispatch('voice_line', id, JSON.stringify({ i, text: txt === tr.segments[i].text ? '' : txt }), 'صوت السطر ' + num(i + 1), 2); toast('يسجّل السطر الحين، يوصلك إشعار خلال دقيقتين', 'ok'); }
+    catch (e) { toast(e.message, 'err'); } b.disabled = false; b.textContent = '🎙 أعد هذا السطر'; });
   $('#replan').onclick = async () => { if (!await ask('بيرسم المشاهد من الصفر، وتعديلاتك على المشاهد بتروح. أكمل؟', 'ارسمها من جديد', true)) return; await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة من جديد'); };
   const d = $('#draw'); if (d) d.onclick = async () => { await saveMeta(); await dispatch('replan', id, '', 'رسم الحلقة', expectNow() + 1); };
 }
