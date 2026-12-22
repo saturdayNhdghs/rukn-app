@@ -895,7 +895,7 @@ function page(html, tab, foot = '') {
 function paint(html, tab, foot) {
   pictureObserver?.disconnect();
   $('#app').innerHTML = `<main>${html}</main>` + (foot ? `<div class="foot"><div>${foot}</div></div>` :
-    tab ? `<nav class="tabs">${[['home', 'الرئيسية', ICON.home], ['queue', 'القائمة', ICON.list], ['styles', 'الستايلات', ICON.pal], ['settings', 'الإعدادات', ICON.set]]
+    tab ? `<nav class="tabs">${[['home', 'الرئيسية', ICON.home], ['queue', 'القائمة', ICON.list], ['styles', 'الستايلات', ICON.pal], ['studio', 'الاستوديو', ICON.cube || ICON.pal], ['settings', 'الإعدادات', ICON.set]]
       .map(([h, t, i]) => `<a href="#${h}" class="${h === tab ? 'on' : ''}"><i class="ic">${i}</i>${t}</a>`).join('')}</nav>` : '');
   if (!SILENT) window.scrollTo(0, 0); else $('main').classList.add('noanim');
   enhancePickers();
@@ -1986,6 +1986,7 @@ async function route(silent) {
     else if (k === 'queue') await vQueue();
     else if (k === 'add') await vAdd(rest || '');
     else if (k === 'styles') await vStyles();
+    else if (k === 'studio') await vStudio();
     else if (k === 'settings') await vSettings();
     else await vHome();
   } catch (e) {
@@ -2008,3 +2009,87 @@ if (navigator.serviceWorker) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => { });
 }
 route(); if (busy) pollBusy();
+
+// ---------------- الاستوديو: library of 3D characters, outfits, places, props, animals and faces for phase 3 ----------------
+ICON.cube = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>';
+const SK = [['char', 'شخصيات', '🧍'], ['outfit', 'ملابس', '👘'], ['place', 'أماكن', '🏜️'], ['prop', 'أغراض', '🏺'], ['animal', 'حيوانات', '🐪'], ['face', 'تعابير', '😮']];
+const SST = { new: ['جديد', ''], building: ['يتجهّز', 'warn'], ready: ['جاهز للاستخدام', 'ok'], fix: ['يحتاج تعديل', 'bad'] };
+const STUDIO = 'data/studio.json';
+const rawURL = (p) => `https://raw.githubusercontent.com/${repo().replace(/^\/?repos\//, '')}/main/${p}`;
+const isImg = (n) => /\.(png|jpe?g|webp|gif)$/i.test(n), isGLB = (n) => /\.(glb|gltf)$/i.test(n);
+const slug = (s) => (s || 'item').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'item';
+const b64of = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+let mvLoaded = false;
+const loadMV = () => { if (mvLoaded) return; mvLoaded = true; const s = document.createElement('script'); s.type = 'module'; s.src = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js'; document.head.appendChild(s); };
+let studioKind = 'char', studioQ = '';
+async function vStudio() {
+  const lib = await getJSON(STUDIO, { items: [] }, true) || { items: [] };
+  const items = lib.items || [], can = !USER || USER.role !== 'viewer';
+  const q = studioQ.trim().toLowerCase();
+  const list = items.filter(x => x.kind === studioKind && (!q || [x.name, x.desc, (x.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
+  const thumb = (x) => { const im = (x.files || []).find(f => isImg(f.name)); return im ? `<img src="${rawURL(im.path)}" alt="" loading="lazy" style="width:100%;height:150px;object-fit:cover;display:block">` : `<div style="height:150px;display:grid;place-items:center;font-size:44px;background:var(--bg2,#0001)">${(SK.find(k => k[0] === x.kind) || SK[0])[2]}</div>`; };
+  page(`<h1>الاستوديو</h1><div class="mut small">مكتبة المرحلة الثالثة: ارفع الشخصيات والملابس والأماكن (صور شيت أو مجسمات GLB/FBX/OBJ/Blend) مع وصفها وألوانها، والمحرك يختار منها لما يرسم.</div>
+    <div class="seg" style="flex-wrap:wrap">${SK.map(([k, t, e]) => `<button data-sk="${k}" class="${k === studioKind ? 'on' : ''}">${e} ${t} <span class="mut">${items.filter(x => x.kind === k).length}</span></button>`).join('')}</div>
+    <div class="card" style="flex-direction:row;gap:8px;align-items:center"><input type="search" id="sq" placeholder="ابحث بالاسم أو الوصف أو التاق" value="${esc(studioQ)}" class="grow">${can ? `<button class="btn pri sm" id="sadd">＋ أضف</button>` : ''}</div>
+    ${list.length ? `<div class="grid2">${list.map(x => `<div class="card" data-open="${esc(x.id)}" style="padding:0;overflow:hidden;gap:0;cursor:pointer"><div style="position:relative">${thumb(x)}<span class="tag3 ${SST[x.status || 'new'][1] === 'ok' ? 'tagrec' : ''}">${SST[x.status || 'new'][0]}</span>${(x.files || []).some(f => !isImg(f.name)) ? '<span class="tag3" style="left:8px;right:auto">3D</span>' : ''}</div>
+      <div class="stc"><b>${esc(x.name)}</b><div class="mut small">${esc((x.desc || '').slice(0, 70))}</div><div style="display:flex;gap:4px;margin-top:4px">${(x.colors || []).slice(0, 8).map(c => `<i title="${esc(c.n || '')}" style="width:16px;height:16px;border-radius:50%;background:${esc(c.c)};border:1px solid #0003;display:inline-block"></i>`).join('')}</div></div></div>`).join('')}</div>`
+      : `<div class="card mut" style="text-align:center;padding:28px">ما فيه ${esc((SK.find(k => k[0] === studioKind) || SK[0])[1])} للحين${can ? '. اضغط «＋ أضف» وارفع أول وحدة.' : '.'}</div>`}`, 'studio');
+  $$('[data-sk]').forEach(b => b.onclick = () => { studioKind = b.dataset.sk; vStudio(); });
+  const sq = $('#sq'); sq.oninput = () => { clearTimeout(sq._t); sq._t = setTimeout(() => { studioQ = sq.value; vStudio().then(() => { const n = $('#sq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 350); };
+  if ($('#sadd')) $('#sadd').onclick = () => studioItem(null, lib);
+  $$('[data-open]').forEach(c => c.onclick = () => studioItem(items.find(x => x.id === c.dataset.open), lib));
+}
+function studioItem(x, lib) {
+  const can = !USER || USER.role !== 'viewer', isNew = !x;
+  x = x ? JSON.parse(JSON.stringify(x)) : { id: '', kind: studioKind, name: '', desc: '', tags: [], colors: [], files: [], status: 'new' };
+  let pending = [];
+  const prev = () => (x.files || []).map((f, i) => `<div class="card" style="padding:6px;gap:4px">${isImg(f.name) ? `<img src="${rawURL(f.path)}" style="width:100%;max-height:260px;object-fit:contain">` : isGLB(f.name) ? `<model-viewer src="${rawURL(f.path)}" camera-controls auto-rotate shadow-intensity="1" style="width:100%;height:260px;background:#0001"></model-viewer>` : `<div class="mut">📦 ${esc(f.name)}</div>`}
+      <div class="mut small" style="display:flex;justify-content:space-between"><span dir="ltr">${esc(f.name)}</span>${can ? `<a href="#" data-rmf="${i}">شيل</a>` : ''}</div></div>`).join('');
+  const colRow = (c, i) => `<div style="display:flex;gap:6px;align-items:center"><input type="color" data-cc="${i}" value="${esc(c.c || '#888888')}" ${can ? '' : 'disabled'}><input type="text" data-cn="${i}" value="${esc(c.n || '')}" placeholder="وين اللون؟ (الثوب، الشعر…)" class="grow" ${can ? '' : 'disabled'}>${can ? `<a href="#" data-rmc="${i}">✕</a>` : ''}</div>`;
+  if ((x.files || []).some(f => isGLB(f.name))) loadMV();
+  sheet(isNew ? 'أضف للاستوديو' : x.name, `<div style="display:flex;flex-direction:column;gap:10px;max-height:72vh;overflow:auto">
+    <label class="l">النوع</label><div class="seg" style="flex-wrap:wrap">${SK.map(([k, t, e]) => `<button data-ik="${k}" class="${k === x.kind ? 'on' : ''}" ${can ? '' : 'disabled'}>${e} ${t}</button>`).join('')}</div>
+    <label class="l" for="iname">الاسم</label><input id="iname" value="${esc(x.name)}" placeholder="مثلاً: ولد الحارة، ثوب أبيض، سوق قديم" ${can ? '' : 'disabled'}>
+    <label class="l" for="idesc">الوصف</label><textarea id="idesc" rows="3" placeholder="شكله، عمره، شخصيته، متى يستخدم…" ${can ? '' : 'disabled'}>${esc(x.desc || '')}</textarea>
+    <label class="l" for="itags">تاقات (افصل بفاصلة)</label><input id="itags" value="${esc((x.tags || []).join('، '))}" placeholder="ولد، شبابي، صيف" ${can ? '' : 'disabled'}>
+    <span class="l">الألوان</span><div id="cols" style="display:flex;flex-direction:column;gap:6px">${(x.colors || []).map(colRow).join('')}</div>${can ? '<button class="btn sm" id="addc">＋ لون</button>' : ''}
+    <span class="l">الحالة</span><div class="seg" style="flex-wrap:wrap">${Object.entries(SST).map(([k, [t]]) => `<button data-ist="${k}" class="${(x.status || 'new') === k ? 'on' : ''}" ${can ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+    <span class="l">الملفات</span><div id="ifiles" class="grid2">${prev()}</div>
+    ${can ? `<label class="btn" style="text-align:center">📤 ارفع صور أو مجسمات<input type="file" id="ifile" multiple accept=".glb,.gltf,.fbx,.obj,.mtl,.blend,.png,.jpg,.jpeg,.webp,.zip" hidden></label><div class="mut small" id="ipend"></div>` : ''}
+    <div class="btns">${can ? `<button class="btn pri" id="isave">احفظ</button>` : ''}${can && !isNew ? `<button class="btn ghost" id="idel">احذف</button>` : ''}<button class="btn ghost" data-close>سكّر</button></div></div>`, (w, close) => {
+    const q1 = (s) => w.querySelector(s), qa = (s) => [...w.querySelectorAll(s)];
+    const readCols = () => { x.colors = qa('[data-cc]').map((el, i) => ({ c: el.value, n: (w.querySelector(`[data-cn="${i}"]`) || {}).value || '' })); };
+    const bindCols = () => qa('[data-rmc]').forEach(a => a.onclick = (e) => { e.preventDefault(); readCols(); x.colors.splice(+a.dataset.rmc, 1); q1('#cols').innerHTML = x.colors.map(colRow).join(''); bindCols(); });
+    bindCols();
+    const bindFiles = () => qa('[data-rmf]').forEach(a => a.onclick = (e) => { e.preventDefault(); x.files.splice(+a.dataset.rmf, 1); q1('#ifiles').innerHTML = prev(); bindFiles(); });
+    bindFiles();
+    qa('[data-ik]').forEach(b => b.onclick = () => { qa('[data-ik]').forEach(z => z.classList.remove('on')); b.classList.add('on'); x.kind = b.dataset.ik; });
+    qa('[data-ist]').forEach(b => b.onclick = () => { qa('[data-ist]').forEach(z => z.classList.remove('on')); b.classList.add('on'); x.status = b.dataset.ist; });
+    if (q1('#addc')) q1('#addc').onclick = () => { readCols(); x.colors.push({ c: '#a0522d', n: '' }); q1('#cols').innerHTML = x.colors.map(colRow).join(''); bindCols(); };
+    if (q1('#ifile')) q1('#ifile').onchange = (e) => {
+      const fs = [...e.target.files], big = fs.filter(f => f.size > 45e6);
+      if (big.length) toast('ملف أكبر من ٤٥ ميقا ما ينرفع من هنا: ' + big.map(f => f.name).join('، '), 'err');
+      pending = pending.concat(fs.filter(f => f.size <= 45e6)); q1('#ipend').textContent = pending.length ? `بيترفع مع الحفظ: ${pending.map(f => f.name).join('، ')}` : '';
+    };
+    if (q1('#idel')) q1('#idel').onclick = async () => { if (!await ask('أحذف «' + x.name + '» من الاستوديو؟ (الملفات تبقى في GitHub)', 'احذف', true)) return;
+      await updJSON(STUDIO, L => ({ ...L, items: (L.items || []).filter(z => z.id !== x.id) }), { items: [] }); close(); toast('انحذف', 'ok'); vStudio(); };
+    if (q1('#isave')) q1('#isave').onclick = async () => {
+      const b = q1('#isave'); readCols();
+      x.name = q1('#iname').value.trim(); x.desc = q1('#idesc').value.trim(); x.tags = q1('#itags').value.split(/[،,]/).map(s => s.trim()).filter(Boolean);
+      if (!x.name) return toast('اكتب اسم', 'err');
+      if (!x.id) x.id = slug(x.name) + '-' + Date.now().toString(36).slice(-4);
+      b.disabled = true;
+      try {
+        for (let i = 0; i < pending.length; i++) {
+          const f = pending[i], name = f.name.replace(/[^\w.\-]+/g, '_'), path = `studio/${x.kind}/${x.id}/${name}`;
+          b.innerHTML = `<span class="spin"></span> ${i + 1}/${pending.length}`;
+          await putRaw(path, await b64of(f), 'studio: ' + x.name + ' / ' + name);
+          x.files = (x.files || []).filter(z => z.path !== path).concat([{ name, path, size: f.size }]);
+        }
+        x.updated = new Date().toISOString(); if (isNew) x.created = x.updated;
+        await updJSON(STUDIO, L => { const it = (L.items || []).filter(z => z.id !== x.id); it.push(x); return { ...L, items: it }; }, { items: [] });
+        studioKind = x.kind; close(); toast('انحفظ في الاستوديو', 'ok'); vStudio();
+      } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'احفظ'; }
+    };
+  });
+}
