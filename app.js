@@ -1374,7 +1374,7 @@ async function vEditor(id) {
       <div class="mut small" style="margin:6px 0">لو سطر طلع نطقه غلط، صحّح الكلام إذا تبي (بالتشكيل لو تحب) واضغط «أعد السطر». يتسجل هذا السطر لحاله ويركب مكانه بنفس طوله، والفيديو ما ينرسم من جديد (تقريبًا دقيقة).</div>
       ${(m.line_redo || []).length ? `<div class="mut small">انعاد قبل: ${[...new Set(m.line_redo.map(x => x.i + 1))].map(n => num(n)).join('، ')}</div>` : ''}
       <div style="display:grid;gap:8px">${tr.segments.map((g, i) => `<div style="display:grid;gap:6px;background:var(--s2);border-radius:12px;padding:8px 10px">
-        <div style="display:flex;gap:8px;align-items:center"><b>${num(i + 1)}</b><span class="mut small">${fmtT(g.start)}</span><span style="flex:1"></span><button class="btn ghost" data-lplay="${i}" style="padding:4px 10px">▶ اسمعه</button></div>
+        <div style="display:flex;gap:8px;align-items:center"><b>${num(i + 1)}</b><span class="mut small">${fmtT(g.start)}</span>${tr.voices === 'play' ? `<span class="chip">${g.who ? '🎙 ' + esc(g.who) : '📖 الراوي'}</span>` : ''}<span style="flex:1"></span><button class="btn ghost" data-lplay="${i}" style="padding:4px 10px">▶ اسمعه</button></div>
         <textarea rows="2" data-ltext="${i}" style="min-height:0">${esc(g.text)}</textarea>
         <button class="btn" data-lredo="${i}">🎙 أعد هذا السطر</button></div>`).join('')}</div></details>` : ''}
     <div class="btns"><button class="btn" id="save">احفظ وأعد الرسم</button><button class="btn ghost" id="replan">ارسمها من جديد كليًا</button></div>`,
