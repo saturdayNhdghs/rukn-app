@@ -149,12 +149,19 @@
       ${list.length ? `<div class="stx-grid">${list.map(card).join('')}</div>`
         : q ? `<div class="card" style="text-align:center;gap:10px"><b>ما لقيت «${esc(studioQ)}» في ${esc(kindName)}</b>${anyQ.length ? `<div class="mut small">لقيته في: ${[...new Set(anyQ.map(x => KAR[x.kind]))].join('، ')}</div>` : ''}
             ${can() ? `<div class="btns">${['prop', 'animal', 'place'].includes(studioKind) ? `<button class="btn pri" id="sxFetchQ">🌐 جيبه من النت وابنيه</button>` : `<button class="btn pri" id="sxDescQ">🪄 صمّمه من الاسم</button>`}</div>` : ''}</div>`
-        : `<div class="card mut" style="text-align:center;padding:28px">ما فيه ${esc(kindName)} للحين.</div>`}`, 'studio');
+        : `<div class="card mut" style="text-align:center;padding:28px">ما فيه ${esc(kindName)} للحين.</div>`}
+      <div class="card" id="elCard" style="gap:8px"><b>🎙 اختبار ElevenLabs</b><div class="mut small">يجرب الصوت بنفس طريقة الحلقة بالضبط، بجملة قصيرة (تقريبًا ٨٠ حرف من رصيدك)، قبل لا تسوي حلقة.</div><div id="elRes"></div>${can() ? '<button class="btn" id="elRun">🎙 شغّل الاختبار</button>' : ''}</div>`, 'studio');
     $$('[data-sk]').forEach(b => b.onclick = () => { studioKind = b.dataset.sk; vStudio(); });
     const sq = $('#sq'); sq.oninput = () => { clearTimeout(sq._t); sq._t = setTimeout(() => { studioQ = sq.value; vStudio().then(() => { const n = $('#sq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 400); };
     const on = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
     on('sxNew', () => openEditor(null, 'char')); on('sxOutfit', () => openEditor(null, 'outfit'));
     on('sxPic', () => fromPicture());
+    on('elRun', async () => { try { await dispatch('eleven_test', '', '', 'اختبار ElevenLabs'); toast('بدأ الاختبار. يوصلك إشعار خلال دقيقة أو دقيقتين', 'ok'); } catch (e) { toast(e.message, 'err'); } });
+    getJSON('data/eleven_test.json', null, true).then(r => { const el = $('#elRes'); if (!el || !r) return;
+      const when = r.time ? new Date(r.time).toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      el.innerHTML = `<div class="banner ${r.ok ? 'ok' : 'bad'}">${r.ok ? '✅' : '⚠️'} ${esc(r.summary || '')}<div class="small" style="opacity:.75">آخر اختبار: ${esc(when)}</div></div>
+        ${r.sample ? `<audio src="${esc(rawURL(r.sample))}?v=${encodeURIComponent(r.time || '')}" controls preload="none" style="width:100%"></audio>` : ''}
+        <div style="display:flex;flex-direction:column;gap:4px">${(r.steps || []).map(st => `<div class="small" style="display:flex;gap:6px"><span>${st.ok ? '✅' : '⚠️'}</span><span><b>${esc(st.name)}:</b> ${esc(st.detail)}</span></div>`).join('')}</div>`; }).catch(() => { });
     on('sxLib', async () => { if (!await ask('أركّب مكتبة البداية؟ لازم يكون ملف starter.json مرفوع في data/library. الشخصيات والتعابير والحركات مجانية، والأماكن من النت تقريبًا ١٠ هللات للمكان.', 'ركّبها')) return; try { await dispatch('studio_import', '', 'data/library/starter.json', 'تركيب مكتبة البداية'); toast('بدأ التركيب. ياخذ تقريبًا ربع ساعة ويوصلك إشعار', 'ok'); } catch (e) { toast(e.message, 'err'); } }); on('sxWeb', () => fromWeb('', studioKind)); on('sxBulk', () => bulkImport());
     on('sxFetchQ', () => fromWeb(studioQ, studioKind)); on('sxDescQ', () => fromWeb(studioQ, studioKind));
     $$('[data-open]').forEach(c => c.onclick = () => { const x = items.find(z => z.id === c.dataset.open); x && (x.kind === 'char' && x.status === 'ready' ? charCard(x, items) : x.kind === 'story' ? storyCard(x, items) : itemSheet(x)); });
