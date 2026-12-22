@@ -3,13 +3,14 @@
 // The 3D builder (three.js + our cartoon builder) is studio3d.js, the same file the engine uses on GitHub, so models match.
 (() => {
   SST.queued = ['بالدور', 'warn'];
+  if (!SK.some(k => k[0] === 'motion')) SK.push(['motion', 'حركات', '🎬'], ['story', 'قصص', '📖']);
   if (typeof ACT_AR === 'object') Object.assign(ACT_AR, { studio_build: 'بناء مجسم في الاستوديو', studio_fetch: 'جلب صورة من النت للاستوديو' });
-  const KAR = { char: 'شخصية', outfit: 'ملابس', place: 'مكان', prop: 'غرض', animal: 'حيوان', face: 'تعبير' };
+  const KAR = { char: 'شخصية', outfit: 'ملابس', place: 'مكان', prop: 'غرض', animal: 'حيوان', face: 'تعبير', motion: 'حركة', story: 'قصة' };
   const BUILDABLE = new Set(['char', 'outfit', 'place', 'prop', 'animal']);
   const can = () => !USER || USER.role !== 'viewer';
   const ver = (x) => encodeURIComponent(x.updated || x.built || '');
   const thumbOf = (x) => x.thumb ? rawURL(x.thumb) + '?v=' + ver(x) : ((x.files || []).find(f => isImg(f.name)) ? rawURL((x.files || []).find(f => isImg(f.name)).path) : '');
-  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=4'));
+  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=7'));
   const loadScript = (src) => new Promise((ok, no) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('ما قدرت أحمّل مكتبة من النت')); document.head.appendChild(s); });
   const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', ZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
   // ids stay plain latin letters so file paths on GitHub never need encoding
@@ -66,6 +67,7 @@
   .stx-tbl img{width:44px;height:44px;object-fit:cover;border-radius:8px;background:var(--s3)}
   .stx-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--s3);color:var(--mut);white-space:nowrap}
   /* ---------- editor ---------- */
+  body.ped-open .sheet-bg{z-index:80}body.ped-open .toast{z-index:90}
   #ped{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg);color:var(--tx);font-family:var(--font,'Tajawal',system-ui,sans-serif);animation:fadein .15s}
   #ped *{box-sizing:border-box}
   #ped .pbar{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--s1);border-bottom:2px solid var(--acc)}
@@ -130,9 +132,9 @@
     const anyQ = q ? items.filter(x => [x.name, x.desc, (x.tags || []).join(' ')].join(' ').toLowerCase().includes(q)) : [];
     const kindName = (SK.find(k => k[0] === studioKind) || SK[0])[1];
     const card = (x) => { const st = SST[x.status || 'new'] || SST.new, t = thumbOf(x);
-      return `<div class="stx-card" data-open="${esc(x.id)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : `<div class="ph">${(SK.find(k => k[0] === x.kind) || SK[0])[2]}</div>`}
+      return `<div class="stx-card" data-open="${esc(x.id)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : x.kind === 'story' ? `<div class="ph" style="font-size:14px;line-height:1.7;padding:14px;text-align:start;align-items:start;display:block;color:var(--tx)">📖<br>${esc((x.desc || '').slice(0, 110))}</div>` : `<div class="ph">${(SK.find(k => k[0] === x.kind) || SK[0])[2]}</div>`}
         <span class="bd ${x.status === 'ready' ? 'ok' : x.status === 'fix' ? 'bad' : (x.status === 'building' || x.status === 'queued') ? 'warn' : ''}">${esc(st[0])}</span>
-        ${x.status === 'building' ? '<div class="spinwrap"><span class="spin"></span></div>' : ''}<div class="nm">${esc(x.name || 'يتسمّى من الصورة…')}</div></div>`; };
+        ${x.status === 'building' ? '<div class="spinwrap"><span class="spin"></span></div>' : ''}${x.bio && x.bio.type ? `<span class="bd" style="inset-inline-start:auto;inset-inline-end:8px;background:rgba(0,0,0,.55);color:#fff">${esc(x.bio.type)}</span>` : x.genre ? `<span class="bd" style="inset-inline-start:auto;inset-inline-end:8px">${esc(x.genre)}</span>` : ''}<div class="nm">${esc(x.name || 'يتسمّى من الصورة…')}</div></div>`; };
     page(`<div class="stx-hero"><div><h1>الاستوديو <span class="lime">3D</span></h1><div class="sub">صمّم شخصياتك، أو ارفع كاركتر شيت أو صورة ويرجع لك مجسم. يستخدمه الستايل الجديد بس.</div></div>
       <div class="stx-count"><span>${items.length} عنصر</span><span>${items.filter(x => x.status === 'ready').length} جاهز</span>${items.some(x => x.status === 'building' || x.status === 'queued') ? `<span class="busyc">${items.filter(x => x.status === 'building' || x.status === 'queued').length} يتجهّز الحين</span>` : ''}</div>
       ${can() ? `<div class="stx-acts">
@@ -140,7 +142,8 @@
         <button class="stx-act" id="sxPic"><i>🪄</i><span>من صورة<small>كاركتر شيت، غرض، حيوان أو مكان</small></span></button>
         <button class="stx-act" id="sxWeb"><i>🌐</i><span>جيبه من النت<small>اكتب اسمه ويبنيه</small></span></button>
         <button class="stx-act" id="sxBulk"><i>📦</i><span>استيراد مجموعة<small>صور + إكسل أو zip</small></span></button>
-        <button class="stx-act" id="sxOutfit"><i>👕</i><span>صمّم ملابس<small>طقم جاهز تلبّسه أي شخصية</small></span></button></div>` : ''}</div>
+        <button class="stx-act" id="sxOutfit"><i>👕</i><span>صمّم ملابس<small>طقم جاهز تلبّسه أي شخصية</small></span></button>
+        ${items.some(x => x.library === 'starter') ? '' : `<button class="stx-act big" id="sxLib" style="grid-column:1/-1"><i>📚</i><span>ركّب مكتبة البداية<small>٢٥ شخصية بقصصها، ٢٥ تعبير، ٢٧ حركة، أطقم، أغراض، حيوانات، أماكن من النت، وقصص</small></span></button>`}</div>` : ''}</div>
       <div class="stx-tabs">${SK.map(([k, t, e]) => `<button data-sk="${k}" class="${k === studioKind ? 'on' : ''}">${e} ${t} <b>${items.filter(x => x.kind === k).length}</b></button>`).join('')}</div>
       <div class="stx-search"><span>⌕</span><input type="search" id="sq" placeholder="دوّر في ${esc(kindName)} بالاسم أو الوصف" value="${esc(studioQ)}"></div>
       ${list.length ? `<div class="stx-grid">${list.map(card).join('')}</div>`
@@ -151,9 +154,10 @@
     const sq = $('#sq'); sq.oninput = () => { clearTimeout(sq._t); sq._t = setTimeout(() => { studioQ = sq.value; vStudio().then(() => { const n = $('#sq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 400); };
     const on = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
     on('sxNew', () => openEditor(null, 'char')); on('sxOutfit', () => openEditor(null, 'outfit'));
-    on('sxPic', () => fromPicture()); on('sxWeb', () => fromWeb('', studioKind)); on('sxBulk', () => bulkImport());
+    on('sxPic', () => fromPicture());
+    on('sxLib', async () => { if (!await ask('أركّب مكتبة البداية؟ لازم يكون ملف starter.json مرفوع في data/library. الشخصيات والتعابير والحركات مجانية، والأماكن من النت تقريبًا ١٠ هللات للمكان.', 'ركّبها')) return; try { await dispatch('studio_import', '', 'data/library/starter.json', 'تركيب مكتبة البداية'); toast('بدأ التركيب. ياخذ تقريبًا ربع ساعة ويوصلك إشعار', 'ok'); } catch (e) { toast(e.message, 'err'); } }); on('sxWeb', () => fromWeb('', studioKind)); on('sxBulk', () => bulkImport());
     on('sxFetchQ', () => fromWeb(studioQ, studioKind)); on('sxDescQ', () => fromWeb(studioQ, studioKind));
-    $$('[data-open]').forEach(c => c.onclick = () => itemSheet(items.find(x => x.id === c.dataset.open)));
+    $$('[data-open]').forEach(c => c.onclick = () => { const x = items.find(z => z.id === c.dataset.open); x && (x.kind === 'char' && x.status === 'ready' ? charCard(x, items) : x.kind === 'story' ? storyCard(x, items) : itemSheet(x)); });
     if (items.some(x => x.status === 'building' || x.status === 'queued')) { clearTimeout(window._stxPoll); window._stxPoll = setTimeout(() => { if (location.hash.startsWith('#studio') && !document.querySelector('.sheet-bg,#ped')) vStudio(); }, 20000); }
   };
 
@@ -184,6 +188,59 @@
         try { x.status = 'queued'; x.error = ''; x.pro = pro; await saveItem(x); await dispatch('studio_build', x.id, pro ? 'pro' : 'quick', (pro ? 'بناء احترافي «' : 'بناء «') + (x.name || KAR[x.kind]) + '»'); close(); toast(pro ? 'بدأ البناء الاحترافي. ياخذ ٥ إلى ١٠ دقايق ويوصلك إشعار' : 'بدأ البناء. يوصلك إشعار لما يجهز (دقيقة إلى ثلاث)', 'ok'); vStudio(); }
         catch (e) { toast(e.message, 'err'); }
       });
+    });
+  }
+
+  // ---------------- character card: views, personality faces, real size, bio and story ideas ----------------
+  const HR = (n) => String(Math.round(n)).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+  function sizeSvg(h, build, belly, color) {
+    const H = 150, px = (m) => m / 1.95 * H, ppl = [['طفل', 1.1, false], ['هو', h, true], ['رجل', 1.75, false]];
+    const fig = ([lab, m, me], i) => { const x = 40 + i * 70, hh = px(m), w = (me ? 15 * Math.max(0.75, build || 1) * (1 + (belly || 0) * 0.25) : 14), hr = hh * (m < 1.3 ? 0.13 : 0.085), top = H + 10 - hh;
+      return `<g opacity="${me ? 1 : .35}"><circle cx="${x}" cy="${top + hr}" r="${hr}" fill="${me ? color : 'var(--mut)'}"/><rect x="${x - w}" y="${top + hr * 2.1}" width="${w * 2}" height="${hh - hr * 2.1}" rx="${w * 0.7}" fill="${me ? color : 'var(--mut)'}"/>
+        <text x="${x}" y="${H + 26}" text-anchor="middle" font-size="12" fill="var(--tx)" font-weight="${me ? 700 : 400}">${lab} ${HR(m * 100)}</text></g>`; };
+    return `<svg viewBox="0 0 240 ${H + 34}" width="100%" style="max-width:320px;display:block;margin:auto">${[0.5, 1, 1.5].map(m => `<line x1="10" x2="230" y1="${H + 10 - px(m)}" y2="${H + 10 - px(m)}" stroke="var(--line2)" stroke-dasharray="3 4"/><text x="12" y="${H + 7 - px(m)}" font-size="9" fill="var(--mut)">${HR(m * 100)}</text>`).join('')}${ppl.map(fig).join('')}</svg>`;
+  }
+  async function charCard(x, items) {
+    const b = x.bio || {}, t = thumbOf(x), sheetF = (x.files || []).find(f => f.name === 'sheet.jpg'), glb = (x.files || []).find(f => isGLB(f.name)), voiceF = (x.files || []).find(f => f.name === 'voice.mp3');
+    const spec = x.spec_path ? await getJSON(x.spec_path, null).catch(() => null) : null, B = (spec && spec.body) || {};
+    const h = B.height || 1.25, build = B.build || 1, belly = B.belly || 0;
+    const shape = belly > 0.6 ? 'مليان وعنده كرش' : build > 1.2 ? 'عريض وقوي' : build < 0.88 ? 'نحيف' : 'متوسط';
+    const stories = (items || []).filter(z => z.kind === 'story' && (z.characters || []).includes(x.id));
+    const acc = getComputedStyle(document.body).getPropertyValue('--acc').trim() || '#A0522D';
+    pesSheet(x.name, `<div style="display:flex;flex-direction:column;gap:12px;max-height:80vh;overflow:auto">
+      <div style="display:flex;gap:12px;align-items:center">${t ? `<img src="${esc(t)}" style="width:96px;height:120px;object-fit:cover;border-radius:14px;flex:0 0 auto">` : ''}
+        <div style="display:flex;flex-direction:column;gap:6px"><div class="stx-row" style="flex-wrap:wrap">${b.type ? `<span class="chip">${esc(b.type)}</span>` : ''}${b.age ? `<span class="chip n">${esc(b.age)}</span>` : ''}${x.mode === 'pro' ? '<span class="chip">💎 احترافي</span>' : ''}</div>
+        ${b.catchphrase ? `<div style="font-weight:700;font-size:15px">«${esc(b.catchphrase)}»</div>` : ''}${b.personality ? `<div class="mut small">${esc(b.personality)}</div>` : x.desc ? `<div class="mut small">${esc(x.desc)}</div>` : ''}</div></div>
+      ${sheetF ? `<img src="${esc(rawURL(sheetF.path))}?v=${ver(x)}" style="width:100%;border-radius:12px" loading="lazy">` : ''}
+      <div class="card" style="padding:12px;gap:8px"><b style="font-size:14px">🔊 صوته</b>
+        ${voiceF ? `<audio src="${esc(rawURL(voiceF.path))}?v=${ver(x)}" controls preload="none" style="width:100%"></audio><div class="mut small">${(x.voice || {}).voice_name ? 'الصوت: ' + esc(x.voice.voice_name) : ''}</div>` : '<div class="mut small">ما له صوت للحين. الصوت يتسوّى من ElevenLabs حسب شخصيته.</div>'}
+        ${can() ? `<div class="btns"><button class="btn sm" data-voice="${voiceF ? 'next' : '0'}">${voiceF ? '🔁 جرّب صوت ثاني' : '🎙 سوّ له صوت'}</button></div>` : ''}</div>
+      <div class="card" style="padding:12px;gap:6px"><b style="font-size:14px">📏 الحجم</b>${sizeSvg(h, build, belly, acc)}<div class="mut small" style="text-align:center">طوله ${HR(h * 100)} سم · جسمه ${shape}</div></div>
+      ${b.story ? `<div class="card" style="padding:12px;gap:6px"><b style="font-size:14px">📜 نبذة</b><div style="line-height:1.8">${esc(b.story)}</div></div>` : ''}
+      ${b.likes || b.fears ? `<div class="stx-row" style="align-items:stretch">${b.likes ? `<div class="card" style="padding:10px;gap:4px;flex:1"><b style="font-size:13px">❤️ يحب</b><div class="mut small">${esc(b.likes)}</div></div>` : ''}${b.fears ? `<div class="card" style="padding:10px;gap:4px;flex:1"><b style="font-size:13px">😨 يخاف من</b><div class="mut small">${esc(b.fears)}</div></div>` : ''}</div>` : ''}
+      ${(b.hooks || []).length ? `<div class="card" style="padding:12px;gap:6px"><b style="font-size:14px">💡 أفكار حلقات</b>${b.hooks.map(hk => `<div class="mut">• ${esc(hk)}</div>`).join('')}</div>` : ''}
+      ${stories.length ? `<div class="card" style="padding:12px;gap:6px"><b style="font-size:14px">📖 قصصه في المكتبة</b>${stories.map(st => `<a href="#" data-story="${esc(st.id)}">• ${esc(st.name)} <span class="mut small">(${esc(st.genre || '')})</span></a>`).join('')}</div>` : ''}
+      ${(x.colors || []).length ? `<div class="stx-row" style="flex-wrap:wrap;gap:6px">${x.colors.map(c => `<span class="stx-pill" style="display:flex;gap:6px;align-items:center"><i style="width:14px;height:14px;border-radius:50%;background:${esc(c.c)};display:inline-block;border:1px solid #0002"></i>${esc(c.n || '')}</span>`).join('')}</div>` : ''}
+      <div class="btns">${can() && x.spec_path ? '<button class="btn pri" id="ccEdit">✏️ افتح في المحرّر</button>' : ''}<button class="btn" id="ccMore">⋯ خيارات أكثر</button></div>
+      ${glb ? `<a class="btn ghost" href="${esc(rawURL(glb.path))}" target="_blank" rel="noopener" download>⬇️ نزّل المجسم GLB</a>` : ''}
+      <button class="btn ghost" data-close>سكّر</button></div>`, (w, close) => {
+      const q1 = (sel) => w.querySelector(sel);
+      if (q1('#ccEdit')) q1('#ccEdit').onclick = () => { close(); openEditor(x, 'char'); };
+      q1('#ccMore').onclick = () => { close(); itemSheet(x); };
+      const vb = w.querySelector('[data-voice]'); if (vb) vb.onclick = async () => { try { await dispatch('studio_voice', x.id, vb.dataset.voice, 'صوت «' + x.name + '»'); close(); toast('يسجّل الصوت الحين، يوصلك إشعار خلال دقيقتين', 'ok'); } catch (e) { toast(e.message, 'err'); } };
+      w.querySelectorAll('[data-story]').forEach(a => a.onclick = (e) => { e.preventDefault(); close(); storyCard(stories.find(st => st.id === a.dataset.story), items); });
+    });
+  }
+  function storyCard(x, items) {
+    if (!x) return;
+    const cast = (x.characters || []).map(id => (items || []).find(z => z.id === id)).filter(Boolean);
+    pesSheet(x.name, `<div style="display:flex;flex-direction:column;gap:12px;max-height:80vh;overflow:auto">
+      <div class="stx-row"><span class="chip">${esc(x.genre || 'قصة')}</span></div>
+      <div style="font-weight:700;line-height:1.8">${esc(x.desc || '')}</div>
+      ${cast.length ? `<div class="stx-row" style="flex-wrap:wrap;gap:8px">${cast.map(c => `<a href="#" data-cast="${esc(c.id)}" style="display:flex;flex-direction:column;align-items:center;gap:4px;width:70px;text-align:center">${thumbOf(c) ? `<img src="${esc(thumbOf(c))}" style="width:64px;height:80px;object-fit:cover;border-radius:12px">` : '<div style="width:64px;height:80px;border-radius:12px;background:var(--s2)"></div>'}<span class="small">${esc(c.name)}</span></a>`).join('')}</div>` : ''}
+      <div class="card" style="padding:12px;gap:8px"><b style="font-size:14px">🎬 الأحداث</b>${(x.beats || []).map((bt, i) => `<div style="display:flex;gap:8px"><span class="chip n">${HR(i + 1)}</span><span>${esc(bt)}</span></div>`).join('')}</div>
+      <button class="btn ghost" data-close>سكّر</button></div>`, (w, close) => {
+      w.querySelectorAll('[data-cast]').forEach(a => a.onclick = (e) => { e.preventDefault(); close(); const c = cast.find(z => z.id === a.dataset.cast); c && charCard(c, items); });
     });
   }
 
@@ -371,15 +428,15 @@
         <div class="pside"><button class="pib on" id="pSpin" title="دوران">🔄</button><button class="pib" id="pCam" title="الكاميرا">🎥</button><button class="pib" id="pBg" title="الخلفية">🖼️</button><button class="pib" id="pShot" title="صورة">📸</button></div>
         <div class="pstat" id="pStat"></div><div class="pstrip" id="pEx"></div><div class="pbusy" id="pBusy"></div></div>
         <div class="prightc"><div class="ptabs2" id="pTabs">${TABS.map(([k, t, i]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}"><i>${i}</i>${t}</button>`).join('')}</div><div class="ppanel" id="pP"></div></div></div>`;
-    document.body.appendChild(el); document.body.style.overflow = 'hidden';
+    document.body.appendChild(el); document.body.style.overflow = 'hidden'; document.body.classList.add('ped-open');
     history.pushState({ ped: 1 }, '', location.href);
     const q = (s) => el.querySelector(s);
     const cs = getComputedStyle(document.body), cvar = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
     L.BACKDROPS.app = { name: 'ألوان التطبيق', top: cvar('--s1', '#f4efe8'), bottom: cvar('--bg', '#e6ddd1'), floor: cvar('--s2', '#e6ddd1'), ring: cvar('--acc', '#c0703a'), spot: false };
     const cv = q('#pC'), stg = L.makeStage(cv, { backdrop: 'app', keep: true, fitFull: 1.2 });
     let ch = null, pose = 'idle', expr = 'neutral', spin = true, camMode = 'full', bgs = ['app', ...Object.keys(L.BACKDROPS).filter(k => k !== 'app')], bgi = 0, t0 = performance.now(), alive = true, dirty = false;
-    const resize = () => { const r = q('.pstage').getBoundingClientRect(); stg.size(Math.max(10, r.width), Math.max(10, r.height)); if (ch) stg.frame(ch.height, camMode); };
-    const rebuild = () => { const old = ch; ch = L.buildCharacter(spec, { faceRes: 1024 }); L.addInk(ch.root, 0.0045); stg.setSubject(ch.root); if (old) old.dispose(); stg.frame(ch.height, camMode); stat(); };
+    const resize = () => { const r = q('.pstage').getBoundingClientRect(); stg.size(Math.max(10, r.width), Math.max(10, r.height)); if (ch) stg.frameChar(ch, camMode); };
+    const rebuild = () => { const old = ch; ch = L.buildCharacter(spec, { faceRes: 1024 }); L.addInk(ch.root, 0.0045); stg.setSubject(ch.root); if (old) old.dispose(); stg.frameChar(ch, camMode); stat(); };
     let rbT = 0, rbPending = false;
     const soon = () => { if (rbPending) return; rbPending = true; const wait = Math.max(0, 90 - (performance.now() - rbT)); setTimeout(() => { rbPending = false; rbT = performance.now(); rebuild(); }, wait); };
     const stat = () => { const sp = (L.OPTIONS.species || []).find(o => o[0] === spec.species); q('#pStat').innerHTML = outfit ? `<div>طقم</div><b>${esc(L.OPTIONS.top.find(o => o[0] === spec.top.type)?.[1] || '')}</b>` : `<div>الطول</div><b>${Math.round(spec.body.height * 100)} سم</b><div style="font-size:11px">${sp && spec.species !== 'human' ? esc(sp[1]) + ' · ' : ''}${spec.body.height < 1.4 ? 'صغير' : spec.body.height < 1.65 ? 'شاب' : 'كبير'}</div>`; };
@@ -390,13 +447,13 @@
     const pal = (k) => L.PALETTE[k] || L.PALETTE.cloth;
     const chips = (title, path, opts) => `<div class="pgrp"><div class="phd">${title}</div><div class="pchips">${opts.map(([v, t]) => `<button data-c="${path}" data-v="${esc(v)}" class="${get(spec, path) === v ? 'on' : ''}"><span>${esc(t)}</span></button>`).join('')}</div></div>`;
     const sw = (title, path, palette = 'cloth', allowNone = false) => { const cur = String(get(spec, path) || '').toLowerCase(); return `<div class="pgrp"><div class="phd">${title}<em style="width:18px;height:18px;border-radius:50%;background:${esc(cur || 'transparent')};display:inline-block;border:1px solid #fff4"></em></div><div class="psw">${allowNone ? `<button data-s="${path}" data-v="" class="${!cur ? 'on' : ''}" style="background:repeating-linear-gradient(45deg,#fff3 0 4px,transparent 4px 8px)"></button>` : ''}${pal(palette).map(c => `<button data-s="${path}" data-v="${c}" class="${cur === c.toLowerCase() ? 'on' : ''}" style="background:${c}"></button>`).join('')}<label title="لون من عندك">＋<input type="color" data-s2="${path}" value="${esc(/^#[0-9a-f]{6}$/i.test(cur) ? cur : '#888888')}"></label></div></div>`; };
-    const sl = (title, path, min, max, step, fmt = (v) => v.toFixed(2)) => { const v = +get(spec, path); return `<div class="pgrp"><div class="phd">${title}<em data-o="${path}">${fmt(v)}</em></div><input type="range" data-r="${path}" min="${min}" max="${max}" step="${step}" value="${v}" style="--v:${((v - min) / (max - min) * 100).toFixed(1)}%" data-fmt="${fmt === pct ? 'p' : fmt === cm ? 'cm' : ''}"></div>`; };
+    const sl = (title, path, min, max, step, fmt = (v) => v.toFixed(2)) => { const v = +get(spec, path); return `<div class="pgrp"><div class="phd">${title}<em data-o="${path}">${fmt(v)}</em></div><input type="range" data-r="${path}" min="${min}" max="${max}" step="${step}" value="${v}" style="--v:${((v - min) / (max - min) * 100).toFixed(1)}%" data-fmt="${fmt === pct ? 'p' : fmt === cm ? 'cm' : fmt === deg ? 'deg' : ''}"></div>`; };
     const tg = (title, path) => `<div class="ptg"><span>${title}</span><button data-g="${path}" class="${get(spec, path) ? 'on' : ''}"></button></div>`;
-    const pct = (v) => Math.round(v * 100) + '٪', cm = (v) => Math.round(v * 100) + ' سم';
+    const pct = (v) => Math.round(v * 100) + '٪', cm = (v) => Math.round(v * 100) + ' سم', deg = (v) => Math.round(v) + '°';
     let wardrobe = null;
     const panel = async () => {
       const O = L.OPTIONS, P = q('#pP'); let h = '';
-      if (tab === 'body') h = chips('النوع', 'species', O.species) + (spec.species && spec.species !== 'human' ? sw('لون الخطم (حول الفم)', 'animal.muzzle', 'cloth') + sw('لون الخشم والأذن من داخل', 'animal.nose', 'cloth') + `<div class="pgrp">${tg('شوارب', 'animal.whiskers')}${tg('خطوط على الراس', 'animal.stripes')}</div>` + (spec.animal && spec.animal.stripes ? sw('لون الخطوط', 'animal.stripe', 'hair') : '') : '') + sl('الطول', 'body.height', 0.9, 1.95, 0.01, cm) + sl('حجم الراس', 'body.head', 0.85, 1.2, 0.01, pct) + sl('عرض الجسم', 'body.build', 0.8, 1.4, 0.01, pct) + sl('طول الرجول', 'body.legs', 0.85, 1.2, 0.01, pct) + sl('طول اليدين', 'body.arms', 0.9, 1.1, 0.01, pct) + sl('الكرش', 'body.belly', 0, 1, 0.01, pct) + sw(spec.species && spec.species !== 'human' ? 'لون الفرو' : 'لون البشرة', 'skin', spec.species && spec.species !== 'human' ? 'hair' : 'skin') + sl('حجم الأذن', 'ears', 0.9, 2.1, 0.01, pct);
+      if (tab === 'body') h = chips('الستايل', 'style', [['toon', 'كرتون بخطوط'], ['vinyl', 'لعبة فينيل ناعمة']]) + chips('النوع', 'species', O.species) + (spec.species && spec.species !== 'human' ? sw('لون الخطم (حول الفم)', 'animal.muzzle', 'cloth') + sw('لون الخشم والأذن من داخل', 'animal.nose', 'cloth') + `<div class="pgrp">${tg('شوارب', 'animal.whiskers')}${tg('خطوط على الراس', 'animal.stripes')}</div>` + (spec.animal && spec.animal.stripes ? sw('لون الخطوط', 'animal.stripe', 'hair') : '') : '') + sl('الطول', 'body.height', 0.9, 1.95, 0.01, cm) + sl('حجم الراس', 'body.head', 0.85, 1.7, 0.01, pct) + sl('عرض الجسم', 'body.build', 0.8, 1.4, 0.01, pct) + sl('طول الرجول', 'body.legs', 0.6, 1.2, 0.01, pct) + sl('سماكة اليدين والرجول', 'body.limbs', 0.8, 1.6, 0.01, pct) + sl('طول اليدين', 'body.arms', 0.9, 1.1, 0.01, pct) + sl('فتحة اليدين عن الجسم', 'body.armsOut', 0, 40, 1, deg) + sl('الكرش', 'body.belly', 0, 1, 0.01, pct) + sw(spec.species && spec.species !== 'human' ? 'لون الفرو' : 'لون البشرة', 'skin', spec.species && spec.species !== 'human' ? 'hair' : 'skin') + sl('حجم الأذن', 'ears', 0.9, 2.1, 0.01, pct);
       if (tab === 'face') h = chips('العيون', 'face.eyes', O.eyes) + sw('لون العين', 'face.eye', 'eye') + chips('الحواجب', 'face.brows', O.brows) + chips('الخشم', 'face.nose', O.nose) + `<div class="pgrp">${tg('رموش', 'face.lashes')}${tg('خدود وردية', 'face.blush')}${tg('نمش', 'face.freckles')}</div>`;
       if (tab === 'hair') h = chips('التسريحة', 'hair.style', O.hair) + sw('لون الشعر', 'hair.color', 'hair') + `<div class="pgrp">${tg('تدريج على الجوانب', 'hair.fade')}</div>` + chips('اللحية', 'extras.beard', O.beard) + `<div class="pgrp">${tg('شنب', 'extras.mustache')}</div>`;
       if (tab === 'top') h = chips('النوع', 'top.type', O.top) + sw('اللون', 'top.color') + chips('الرسمة', 'top.print', O.print) + sw('لون الرسمة / الخطوط', 'top.color2') + chips('الأكمام', 'top.sleeves', O.sleeves);
@@ -404,7 +461,7 @@
       if (tab === 'shoes') h = chips('النوع', 'shoes.type', O.shoes) + sw('اللون', 'shoes.color') + sw('الأطراف', 'shoes.trim') + sw('النعل', 'shoes.sole');
       if (tab === 'head') h = chips('على الراس', 'headwear.type', O.headwear) + sw('اللون (أبيض = غترة، أحمر = شماغ)', 'headwear.color') + sw('اللون الثاني (العقال، الحافة)', 'headwear.color2');
       if (tab === 'acc') h = ((spec.addons || []).length || (spec.faceMarks || []).length ? `<div class="pgrp"><div class="phd">💎 قطع خاصة من البناء الاحترافي<em>${(spec.addons || []).length}</em></div><div class="pnote">أشكال صممها له Claude فوق القطع الجاهزة${(spec.hide || []).length ? '، وشال: ' + esc(spec.hide.map(h => HIDE_AR[h] || h).join('، ')) : ''}.</div><div class="pchips"><button data-strip="1"><span>شيلها وارجع للقطع الجاهزة</span></button></div></div>` : '') + chips('النظارة', 'extras.glasses', O.glasses) + (spec.extras.glasses === 'sun' ? sw('لون إطار النظارة', 'extras.glassesColor', 'cloth') : '') + `<div class="pgrp">${tg('سلسال', 'extras.chain')}${tg('ساعة', 'extras.watch')}${tg('شنطة ظهر', 'extras.backpack')}${tg('حلق', 'extras.earring')}</div>`;
-      if (tab === 'move') h = `<div class="pgrp"><div class="phd">الحركة</div><div class="pchips">${POSES.map(([k, t]) => `<button data-pose="${k}" class="${pose === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pgrp"><div class="phd">التعبير</div><div class="pchips">${L.EXPRESSIONS.map(([k, t]) => `<button data-ex="${k}" class="${expr === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pnote">المجسم ينحفظ بمفاصل مسمّاة (الكتف، الكوع، الركبة…) عشان يتحرك في الحلقات.</div>`;
+      if (tab === 'move') h = `<div class="pgrp"><div class="phd">الحركة</div><div class="pchips">${(L.MOVES || POSES).map(([k, t]) => `<button data-pose="${k}" class="${pose === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pgrp"><div class="phd">التعبير</div><div class="pchips">${L.EXPRESSIONS.map(([k, t]) => `<button data-ex="${k}" class="${expr === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pnote">المجسم ينحفظ بمفاصل مسمّاة (الكتف، الكوع، الركبة…) عشان يتحرك في الحلقات.</div>`;
       if (tab === 'ward') {
         h = '<div class="pnote">الأطقم اللي صممتها أو رفعتها في «ملابس». اضغط على طقم يلبسه.</div><div class="pward" id="pWard"><span class="spin"></span></div>';
       }
@@ -413,7 +470,7 @@
       P.querySelectorAll('[data-s]').forEach(b => b.onclick = () => change(b.dataset.s, b.dataset.v));
       P.querySelectorAll('[data-s2]').forEach(b => { b.oninput = () => change(b.dataset.s2, b.value, true); b.onchange = () => change(b.dataset.s2, b.value); });
       P.querySelectorAll('[data-g]').forEach(b => b.onclick = () => change(b.dataset.g, !get(spec, b.dataset.g)));
-      P.querySelectorAll('[data-r]').forEach(r => { const f = r.dataset.fmt === 'p' ? pct : r.dataset.fmt === 'cm' ? cm : (v) => v.toFixed(2);
+      P.querySelectorAll('[data-r]').forEach(r => { const f = r.dataset.fmt === 'p' ? pct : r.dataset.fmt === 'cm' ? cm : r.dataset.fmt === 'deg' ? deg : (v) => v.toFixed(2);
         r.oninput = () => { const v = +r.value; r.style.setProperty('--v', ((v - r.min) / (r.max - r.min) * 100).toFixed(1) + '%'); P.querySelector(`[data-o="${r.dataset.r}"]`).textContent = f(v); change(r.dataset.r, v, true); };
         r.onchange = () => { push(); }; });
       P.querySelectorAll('[data-strip]').forEach(b => b.onclick = () => { delete spec.addons; delete spec.hide; delete spec.faceMarks; if (spec.top.print === 'custom') spec.top.print = 'none'; soon(); push(); panel(); });
@@ -445,7 +502,7 @@
         const mouth = pose === 'talk' ? Math.abs(Math.sin(t * 11)) * (0.5 + 0.5 * Math.sin(t * 3.1)) : 0; ch.setFace(pose === 'laugh' ? 'happy' : expr, mouth, blink); }
       stg.render(); requestAnimationFrame(loop); };
     // ---- buttons ----
-    const close = (fromBack) => { if (!alive) return; alive = false; window.removeEventListener('popstate', onPop); window.removeEventListener('resize', resize); stg.renderer.dispose(); el.remove(); document.body.style.overflow = ''; if (!fromBack) history.back(); };
+    const close = (fromBack) => { if (!alive) return; alive = false; window.removeEventListener('popstate', onPop); window.removeEventListener('resize', resize); stg.renderer.dispose(); el.remove(); document.body.style.overflow = ''; document.body.classList.remove('ped-open'); if (!fromBack) history.back(); };
     const onPop = () => { if (dirty) { history.pushState({ ped: 1 }, '', location.href); ask('تطلع بدون ما تحفظ؟', 'اطلع', true).then(ok => { if (ok) { dirty = false; close(false); } }); } else close(true); };
     window.addEventListener('popstate', onPop); window.addEventListener('resize', resize);
     q('#pX').onclick = () => { if (dirty) ask('تطلع بدون ما تحفظ؟', 'اطلع', true).then(ok => ok && close(false)); else close(false); };
@@ -454,7 +511,7 @@
     q('#pUndo').onclick = () => { if (hpos > 0) { spec = JSON.parse(hist[--hpos]); rebuild(); panel(); undoState(); } };
     q('#pRedo').onclick = () => { if (hpos < hist.length - 1) { spec = JSON.parse(hist[++hpos]); rebuild(); panel(); undoState(); } };
     q('#pSpin').onclick = () => { spin = !spin; q('#pSpin').classList.toggle('on', spin); };
-    q('#pCam').onclick = () => { camMode = camMode === 'full' ? 'bust' : camMode === 'bust' ? 'face' : 'full'; if (ch) stg.frame(ch.height, camMode); toast(camMode === 'full' ? 'كامل' : camMode === 'bust' ? 'نص' : 'الوجه', 'ok', 900); };
+    q('#pCam').onclick = () => { camMode = camMode === 'full' ? 'bust' : camMode === 'bust' ? 'face' : 'full'; if (ch) stg.frameChar(ch, camMode); toast(camMode === 'full' ? 'كامل' : camMode === 'bust' ? 'نص' : 'الوجه', 'ok', 900); };
     q('#pBg').onclick = () => { bgi = (bgi + 1) % bgs.length; stg.setBackdrop(bgs[bgi]); toast(L.BACKDROPS[bgs[bgi]].name, 'ok', 900); };
     q('#pShot').onclick = () => { stg.render(); const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = (name || 'character') + '.png'; a.click(); };
     q('#pTabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; q('#pTabs').querySelectorAll('[data-t]').forEach(z => z.classList.toggle('on', z === b)); panel(); });
