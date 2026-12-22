@@ -10,7 +10,7 @@
   const can = () => !USER || USER.role !== 'viewer';
   const ver = (x) => encodeURIComponent(x.updated || x.built || '');
   const thumbOf = (x) => x.thumb ? rawURL(x.thumb) + '?v=' + ver(x) : ((x.files || []).find(f => isImg(f.name)) ? rawURL((x.files || []).find(f => isImg(f.name)).path) : '');
-  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=7'));
+  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=8'));
   const loadScript = (src) => new Promise((ok, no) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('ما قدرت أحمّل مكتبة من النت')); document.head.appendChild(s); });
   const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', ZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
   // ids stay plain latin letters so file paths on GitHub never need encoding
