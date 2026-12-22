@@ -1,4 +1,4 @@
-// ---------------- الاستوديو v2: PES-style character editor, picture → 3D model, bulk import, fetch from the internet ----------------
+// ---------------- الاستوديو v2: character editor (PES layout, app colours), picture → 3D model, bulk import, fetch from the internet ----------------
 // Loaded after app.js and uses its helpers (gh, putRaw, getJSON, updJSON, dispatch, sheet, page, toast, esc, rawURL, SK, SST, STUDIO).
 // The 3D builder (three.js + our cartoon builder) is studio3d.js, the same file the engine uses on GitHub, so models match.
 (() => {
@@ -9,7 +9,7 @@
   const can = () => !USER || USER.role !== 'viewer';
   const ver = (x) => encodeURIComponent(x.updated || x.built || '');
   const thumbOf = (x) => x.thumb ? rawURL(x.thumb) + '?v=' + ver(x) : ((x.files || []).find(f => isImg(f.name)) ? rawURL((x.files || []).find(f => isImg(f.name)).path) : '');
-  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=1'));
+  let S3 = null; const lib3d = () => S3 || (S3 = import('./studio3d.js?v=4'));
   const loadScript = (src) => new Promise((ok, no) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('ما قدرت أحمّل مكتبة من النت')); document.head.appendChild(s); });
   const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', ZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
   // ids stay plain latin letters so file paths on GitHub never need encoding
@@ -32,95 +32,92 @@
 
   // ---------------- styles (PES look) ----------------
   const css = document.createElement('style'); css.textContent = `
-  .stx-hero{position:relative;overflow:hidden;border-radius:20px;padding:18px;background:radial-gradient(120% 140% at 100% 0,#1d3d8f 0,#0b1736 55%,#060c1d 100%);color:#fff;display:flex;flex-direction:column;gap:12px}
-  .stx-hero:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.035) 0 2px,transparent 2px 14px);pointer-events:none}
-  .stx-hero h1{font-size:24px;letter-spacing:.3px}.stx-hero .lime{color:#c6ff00}
-  .stx-count{display:flex;gap:6px;flex-wrap:wrap}.stx-count span{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);padding:3px 10px;border-radius:999px;font-size:12px}
-  .stx-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;position:relative;z-index:1}
-  .stx-act{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border:1px solid rgba(198,255,0,.25);background:linear-gradient(135deg,rgba(198,255,0,.12),rgba(0,229,255,.06));color:#fff;font-weight:700;text-align:start;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
-  .stx-act i{font-style:normal;font-size:22px}.stx-act small{display:block;font-weight:400;color:#b9c6e6;font-size:11px;line-height:1.4}
-  .stx-act.big{grid-column:1/-1;background:linear-gradient(135deg,#c6ff00,#7fe000);color:#071022;border:0}.stx-act.big small{color:#20330a}
+  /* the studio follows the app's own colours (any theme): only var(--…) colours here */
+  .stx-hero{position:relative;overflow:hidden;border-radius:var(--rad,20px);padding:18px;background:var(--s1);border:1px solid var(--line);color:var(--tx);display:flex;flex-direction:column;gap:12px}
+  .stx-hero:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,color-mix(in srgb,var(--acc) 6%,transparent) 0 2px,transparent 2px 16px);pointer-events:none}
+  .stx-hero>*{position:relative;z-index:1}
+  .stx-hero h1{font-size:24px}.stx-hero .lime{color:var(--acc)}.stx-hero .sub{color:var(--mut);font-size:13px;line-height:1.6}
+  .stx-count{display:flex;gap:6px;flex-wrap:wrap}.stx-count span{background:var(--s2);border:1px solid var(--line2);color:var(--tx);padding:3px 10px;border-radius:999px;font-size:12px}
+  .stx-count span.busyc{border-color:var(--acc);color:var(--acc)}
+  .stx-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stx-act{display:flex;align-items:center;gap:10px;min-height:58px;padding:10px 12px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);font-weight:700;text-align:start;border-radius:var(--rad-s,14px)}
+  .stx-act i{font-style:normal;font-size:22px}.stx-act small{display:block;font-weight:400;color:var(--mut);font-size:11px;line-height:1.4}
+  .stx-act.big{grid-column:1/-1;background:var(--acc);color:var(--onacc);border:0}.stx-act.big small{color:var(--onacc);opacity:.8}
   .stx-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
-  .stx-tabs button{flex:0 0 auto;height:40px;padding:0 14px;border:1px solid var(--line2);background:#0b1736;color:#b9c6e6;font-weight:700;transform:skewX(-10deg)}
-  .stx-tabs button span{display:inline-block;transform:skewX(10deg)}.stx-tabs button b{font-size:11px;opacity:.7;margin-inline-start:2px}
-  .stx-tabs button.on{background:#c6ff00;color:#071022;border-color:#c6ff00}
-  .stx-search{display:flex;align-items:center;gap:8px;background:#0b1736;border:1px solid var(--line2);border-radius:14px;padding:0 12px;height:48px}
-  .stx-search span{color:#c6ff00;font-size:20px}.stx-search input{flex:1;background:transparent;border:0;outline:none;color:#fff;height:100%}
-  .stx-sheet{background:linear-gradient(#0f2048,#070f24);color:#e9f0ff;border-top:3px solid #c6ff00}
-  .stx-sheet .sheet-msg{font-weight:800;font-size:19px}
-  .stx-sheet .btn{background:rgba(255,255,255,.07);color:#fff;border-radius:4px;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
-  .stx-sheet .btn.pri{background:#c6ff00;color:#071022;font-weight:800}.stx-sheet .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.2)}
-  .stx-sheet .seg{background:rgba(255,255,255,.05)}.stx-sheet .seg button{color:#9fb0d6}.stx-sheet .seg button.on{background:#c6ff00;color:#071022}
-  .stx-sheet input[type=text],.stx-sheet textarea{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);color:#fff}
-  .stx-sheet .mut,.stx-sheet .l{color:#9fb0d6}.stx-sheet .stx-tbl>div{background:rgba(255,255,255,.05)}
-  .stx-sheet .chip{background:rgba(198,255,0,.15);color:#c6ff00}.stx-sheet .chip.ok{background:#c6ff00;color:#071022}
+  .stx-tabs button{flex:0 0 auto;height:40px;padding:0 14px;border:1px solid var(--line2);background:var(--s1);color:var(--mut);font-weight:700;border-radius:12px}
+  .stx-tabs button b{font-size:11px;opacity:.7;margin-inline-start:2px}
+  .stx-tabs button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+  .stx-search{display:flex;align-items:center;gap:8px;background:var(--s1);border:1px solid var(--line2);border-radius:14px;padding:0 12px;height:48px}
+  .stx-search span{color:var(--acc);font-size:20px}.stx-search input{flex:1;background:transparent;border:0;outline:none;color:var(--tx);height:100%;font-size:15px}
+  .stx-sheet .btn.pri{font-weight:800}
+  .stx-sheet .btns{flex-wrap:wrap}.stx-sheet .btns>*{flex:1 1 40%}
+  .stx-mode .seg button{height:auto;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.3;padding:6px}.stx-mode .seg button small{font-weight:400;font-size:11px;opacity:.8}
   .stx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-  .stx-card{position:relative;border-radius:16px;overflow:hidden;background:#0b1736;cursor:pointer;border:1px solid var(--line)}
-  .stx-card img,.stx-card .ph{width:100%;aspect-ratio:4/5;object-fit:cover;display:block;background:linear-gradient(#13254f,#081128)}
+  .stx-card{position:relative;border-radius:16px;overflow:hidden;background:var(--s2);cursor:pointer;border:1px solid var(--line)}
+  .stx-card img,.stx-card .ph{width:100%;aspect-ratio:4/5;object-fit:cover;display:block;background:linear-gradient(var(--s2),var(--s3))}
   .stx-card .ph{display:grid;place-items:center;font-size:46px}
-  .stx-card .nm{position:absolute;inset:auto 0 0 0;padding:26px 10px 8px;background:linear-gradient(transparent,rgba(3,8,20,.92));color:#fff;font-weight:700;font-size:14px}
+  .stx-card .nm{position:absolute;inset:auto 0 0 0;padding:26px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.72));color:#fff;font-weight:700;font-size:14px}
   .stx-card .bd{position:absolute;top:8px;inset-inline-start:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff}
-  .stx-card .bd.ok{background:#c6ff00;color:#071022}.stx-card .bd.warn{background:#f2b544;color:#1b1203}.stx-card .bd.bad{background:#e5484d;color:#fff}
-  .stx-card .spinwrap{position:absolute;inset:0;display:grid;place-items:center;background:rgba(5,10,25,.45)}
+  .stx-card .bd.ok{background:var(--acc);color:var(--onacc)}.stx-card .bd.warn{background:var(--chipbg);color:var(--chiptx)}.stx-card .bd.bad{background:var(--badbg);color:var(--warn)}
+  .stx-card .spinwrap{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 45%,transparent)}
   .stx-row{display:flex;gap:8px;align-items:center}
   .stx-tbl{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
   .stx-tbl>div{display:flex;gap:8px;align-items:center;background:var(--s2);border-radius:10px;padding:6px}
-  .stx-tbl img{width:44px;height:44px;object-fit:cover;border-radius:8px;background:#0003}
+  .stx-tbl img{width:44px;height:44px;object-fit:cover;border-radius:8px;background:var(--s3)}
   .stx-pill{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--s3);color:var(--mut);white-space:nowrap}
   /* ---------- editor ---------- */
-  #ped{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:radial-gradient(120% 80% at 50% 0,#14306e 0,#08142f 45%,#040915 100%);color:#e9f0ff;font-family:var(--font,'Tajawal',system-ui,sans-serif);animation:fadein .15s}
+  #ped{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--bg);color:var(--tx);font-family:var(--font,'Tajawal',system-ui,sans-serif);animation:fadein .15s}
   #ped *{box-sizing:border-box}
-  #ped .pbar{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:linear-gradient(90deg,rgba(198,255,0,.10),transparent 40%),rgba(3,8,20,.6);border-bottom:2px solid #c6ff00}
+  #ped .pbar{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:var(--s1);border-bottom:2px solid var(--acc)}
   #ped .pbar .pt{flex:1;min-width:0;display:flex;flex-direction:column}
-  #ped .pbar .pt small{color:#c6ff00;font-size:10px;font-weight:700;letter-spacing:1px}
-  #ped .pbar input{background:transparent;border:0;color:#fff;font-weight:700;font-size:17px;padding:0;outline:none;width:100%}
-  #ped .pib{width:40px;height:40px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;font-size:18px;display:grid;place-items:center;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+  #ped .pbar .pt small{color:var(--acc);font-size:11px;font-weight:700}
+  #ped .pbar input{background:transparent;border:0;color:var(--tx);font-weight:700;font-size:17px;padding:0;outline:none;width:100%;height:auto}
+  #ped .pib{width:40px;height:40px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);font-size:18px;display:grid;place-items:center;border-radius:12px}
   #ped .pib:disabled{opacity:.35}
-  #ped .psave{height:40px;padding:0 14px;border:0;background:#c6ff00;color:#071022;font-weight:800;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+  #ped .psave{height:40px;padding:0 14px;border:0;background:var(--acc);color:var(--onacc);font-weight:800;border-radius:12px}
   #ped .pbody{flex:1;min-height:0;display:flex;flex-direction:column}
   #ped .pstage{position:relative;flex:0 0 52%;min-height:0;touch-action:none}
   #ped canvas{width:100%;height:100%;display:block}
   #ped .pside{position:absolute;top:10px;inset-inline-start:10px;display:flex;flex-direction:column;gap:6px}
-  #ped .pside .pib.on{background:#c6ff00;color:#071022}
-  #ped .pstat{position:absolute;top:10px;inset-inline-end:10px;background:rgba(3,8,20,.7);border:1px solid rgba(198,255,0,.4);padding:6px 10px;font-size:12px;line-height:1.5;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
-  #ped .pstat b{color:#c6ff00;font-size:16px}
+  #ped .pside .pib{background:color-mix(in srgb,var(--s1) 88%,transparent)}
+  #ped .pside .pib.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+  #ped .pstat{position:absolute;top:10px;inset-inline-end:10px;background:color-mix(in srgb,var(--s1) 90%,transparent);border:1px solid var(--line2);padding:6px 12px;font-size:12px;line-height:1.5;border-radius:12px;color:var(--mut)}
+  #ped .pstat b{color:var(--acc);font-size:16px}
   #ped .pstrip{position:absolute;bottom:8px;left:8px;right:8px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
-  #ped .pstrip button{flex:0 0 auto;height:34px;padding:0 12px;border:1px solid rgba(255,255,255,.16);background:rgba(3,8,20,.65);color:#fff;font-size:13px;transform:skewX(-10deg)}
-  #ped .pstrip button span{display:inline-block;transform:skewX(10deg)}
-  #ped .pstrip button.on{background:#00e5ff;color:#03131a;border-color:#00e5ff;font-weight:700}
-  #ped .ptabs2{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;background:rgba(3,8,20,.75);border-top:1px solid rgba(255,255,255,.08)}
-  #ped .ptabs2 button{flex:0 0 auto;min-width:68px;padding:8px 10px 6px;border:0;background:transparent;color:#8fa3cf;font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;border-bottom:3px solid transparent}
+  #ped .pstrip button{flex:0 0 auto;height:34px;padding:0 12px;border:1px solid var(--line2);background:color-mix(in srgb,var(--s1) 90%,transparent);color:var(--tx);font-size:13px;border-radius:999px}
+  #ped .pstrip button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:700}
+  #ped .ptabs2{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;background:var(--s1);border-top:1px solid var(--line)}
+  #ped .ptabs2 button{flex:0 0 auto;min-width:68px;padding:8px 10px 6px;border:0;background:transparent;color:var(--mut);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px;border-bottom:3px solid transparent}
   #ped .ptabs2 button i{font-style:normal;font-size:19px}
-  #ped .ptabs2 button.on{color:#c6ff00;border-bottom-color:#c6ff00;background:linear-gradient(transparent,rgba(198,255,0,.10))}
+  #ped .ptabs2 button.on{color:var(--acc);border-bottom-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
   #ped .ppanel{flex:1;min-height:0;overflow-y:auto;padding:12px 12px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
   #ped .ppanel>*{flex-shrink:0}
-  #ped .pgrp{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:10px 12px;display:flex;flex-direction:column;gap:8px;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
-  #ped .pgrp>.phd{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:#cfdcff}
-  #ped .pgrp>.phd em{font-style:normal;color:#c6ff00;font-size:15px}
+  #ped .pgrp{background:var(--s1);border:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-radius:var(--rad-s,14px)}
+  #ped .pgrp>.phd{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--tx)}
+  #ped .pgrp>.phd em{font-style:normal;color:var(--acc);font-size:15px}
   #ped .pchips{display:flex;flex-wrap:wrap;gap:6px}
-  #ped .pchips button{height:36px;padding:0 14px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:#e9f0ff;font-size:13px;transform:skewX(-10deg)}
-  #ped .pchips button span{display:inline-block;transform:skewX(10deg)}
-  #ped .pchips button.on{background:#c6ff00;color:#071022;border-color:#c6ff00;font-weight:800}
+  #ped .pchips button{height:36px;padding:0 14px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);font-size:13px;border-radius:10px}
+  #ped .pchips button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:800}
   #ped .psw{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
-  #ped .psw button{width:32px;height:32px;border-radius:50%;border:2px solid rgba(255,255,255,.25);padding:0}
-  #ped .psw button.on{outline:3px solid #c6ff00;outline-offset:2px}
-  #ped .psw label{width:32px;height:32px;border-radius:50%;border:2px dashed rgba(255,255,255,.5);display:grid;place-items:center;font-size:16px;position:relative;overflow:hidden}
+  #ped .psw button{width:32px;height:32px;border-radius:50%;border:2px solid var(--line2);padding:0}
+  #ped .psw button.on{outline:3px solid var(--acc);outline-offset:2px}
+  #ped .psw label{width:32px;height:32px;border-radius:50%;border:2px dashed var(--mut);color:var(--mut);display:grid;place-items:center;font-size:16px;position:relative;overflow:hidden}
   #ped .psw label input{position:absolute;inset:0;opacity:0}
-  #ped input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;direction:ltr}
-  #ped input[type=range]::-webkit-slider-runnable-track{height:8px;background:linear-gradient(90deg,#c6ff00 var(--v,50%),rgba(255,255,255,.14) var(--v,50%))}
-  #ped input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;background:#fff;border:3px solid #c6ff00;transform:rotate(45deg)}
-  #ped input[type=range]::-moz-range-track{height:8px;background:rgba(255,255,255,.14)}#ped input[type=range]::-moz-range-progress{height:8px;background:#c6ff00}
+  #ped input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;direction:ltr;border:0}
+  #ped input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(90deg,var(--acc) var(--v,50%),var(--line2) var(--v,50%))}
+  #ped input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-8px;border-radius:50%;background:var(--s1);border:4px solid var(--acc)}
+  #ped input[type=range]::-moz-range-track{height:8px;background:var(--line2);border-radius:999px}#ped input[type=range]::-moz-range-progress{height:8px;background:var(--acc);border-radius:999px}
   #ped .ptg{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}
-  #ped .ptg button{width:52px;height:28px;border-radius:999px;border:0;background:rgba(255,255,255,.15);position:relative}
-  #ped .ptg button:after{content:"";position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:right .15s}
-  #ped .ptg button.on{background:#c6ff00}#ped .ptg button.on:after{right:27px}
+  #ped .ptg button{width:52px;height:30px;border-radius:999px;border:0;background:var(--line2);position:relative}
+  #ped .ptg button:after{content:"";position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:right .15s}
+  #ped .ptg button.on{background:var(--acc)}#ped .ptg button.on:after{right:25px}
   #ped .pward{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-  #ped .pward button{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);padding:0;color:#fff;font-size:12px;overflow:hidden}
+  #ped .pward button{border:1px solid var(--line2);background:var(--s2);padding:0;color:var(--tx);font-size:12px;overflow:hidden;border-radius:12px}
   #ped .pward img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}
-  #ped .pnote{font-size:12px;color:#9fb0d6;line-height:1.6}
-  #ped .pbusy{position:absolute;inset:0;display:none;place-items:center;background:rgba(3,8,20,.7);z-index:5;font-weight:700;text-align:center;padding:20px}
+  #ped .pnote{font-size:12px;color:var(--mut);line-height:1.6}
+  #ped .pbusy{position:absolute;inset:0;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 80%,transparent);z-index:5;font-weight:700;text-align:center;padding:20px}
   #ped .pbusy.on{display:grid}
-  @media (min-width:760px){#ped .pbody{flex-direction:row}#ped .pstage{flex:1 1 60%}#ped .prightc{flex:0 0 40%;display:flex;flex-direction:column;min-height:0;border-inline-start:2px solid rgba(198,255,0,.4)}}
+  @media (min-width:760px){#ped .pbody{flex-direction:row}#ped .pstage{flex:1 1 60%}#ped .prightc{flex:0 0 40%;display:flex;flex-direction:column;min-height:0;border-inline-start:2px solid var(--acc)}}
   @media (max-width:759px){#ped .prightc{flex:1;display:flex;flex-direction:column;min-height:0}}
   `; document.head.appendChild(css);
 
@@ -135,16 +132,16 @@
     const card = (x) => { const st = SST[x.status || 'new'] || SST.new, t = thumbOf(x);
       return `<div class="stx-card" data-open="${esc(x.id)}">${t ? `<img src="${esc(t)}" alt="" loading="lazy">` : `<div class="ph">${(SK.find(k => k[0] === x.kind) || SK[0])[2]}</div>`}
         <span class="bd ${x.status === 'ready' ? 'ok' : x.status === 'fix' ? 'bad' : (x.status === 'building' || x.status === 'queued') ? 'warn' : ''}">${esc(st[0])}</span>
-        ${x.status === 'building' ? '<div class="spinwrap"><span class="spin"></span></div>' : ''}<div class="nm">${esc(x.name)}</div></div>`; };
-    page(`<div class="stx-hero"><div><h1>الاستوديو <span class="lime">3D</span></h1><div style="color:#b9c6e6;font-size:13px">صمّم شخصياتك، أو ارفع كاركتر شيت أو صورة ويرجع لك مجسم. يستخدمه الستايل الجديد بس.</div></div>
-      <div class="stx-count"><span>${items.length} عنصر</span><span>${items.filter(x => x.status === 'ready').length} جاهز</span>${items.some(x => x.status === 'building' || x.status === 'queued') ? `<span style="border-color:#f2b544;color:#f2b544">${items.filter(x => x.status === 'building' || x.status === 'queued').length} يتجهّز الحين</span>` : ''}</div>
+        ${x.status === 'building' ? '<div class="spinwrap"><span class="spin"></span></div>' : ''}<div class="nm">${esc(x.name || 'يتسمّى من الصورة…')}</div></div>`; };
+    page(`<div class="stx-hero"><div><h1>الاستوديو <span class="lime">3D</span></h1><div class="sub">صمّم شخصياتك، أو ارفع كاركتر شيت أو صورة ويرجع لك مجسم. يستخدمه الستايل الجديد بس.</div></div>
+      <div class="stx-count"><span>${items.length} عنصر</span><span>${items.filter(x => x.status === 'ready').length} جاهز</span>${items.some(x => x.status === 'building' || x.status === 'queued') ? `<span class="busyc">${items.filter(x => x.status === 'building' || x.status === 'queued').length} يتجهّز الحين</span>` : ''}</div>
       ${can() ? `<div class="stx-acts">
         <button class="stx-act big" id="sxNew"><i>🧍</i><span>صمّم شخصية<small>محرّر كامل: الجسم والوجه والشعر والملابس والحركات</small></span></button>
         <button class="stx-act" id="sxPic"><i>🪄</i><span>من صورة<small>كاركتر شيت، غرض، حيوان أو مكان</small></span></button>
         <button class="stx-act" id="sxWeb"><i>🌐</i><span>جيبه من النت<small>اكتب اسمه ويبنيه</small></span></button>
         <button class="stx-act" id="sxBulk"><i>📦</i><span>استيراد مجموعة<small>صور + إكسل أو zip</small></span></button>
         <button class="stx-act" id="sxOutfit"><i>👕</i><span>صمّم ملابس<small>طقم جاهز تلبّسه أي شخصية</small></span></button></div>` : ''}</div>
-      <div class="stx-tabs">${SK.map(([k, t, e]) => `<button data-sk="${k}" class="${k === studioKind ? 'on' : ''}"><span>${e} ${t} <b>${items.filter(x => x.kind === k).length}</b></span></button>`).join('')}</div>
+      <div class="stx-tabs">${SK.map(([k, t, e]) => `<button data-sk="${k}" class="${k === studioKind ? 'on' : ''}">${e} ${t} <b>${items.filter(x => x.kind === k).length}</b></button>`).join('')}</div>
       <div class="stx-search"><span>⌕</span><input type="search" id="sq" placeholder="دوّر في ${esc(kindName)} بالاسم أو الوصف" value="${esc(studioQ)}"></div>
       ${list.length ? `<div class="stx-grid">${list.map(card).join('')}</div>`
         : q ? `<div class="card" style="text-align:center;gap:10px"><b>ما لقيت «${esc(studioQ)}» في ${esc(kindName)}</b>${anyQ.length ? `<div class="mut small">لقيته في: ${[...new Set(anyQ.map(x => KAR[x.kind]))].join('، ')}</div>` : ''}
@@ -166,54 +163,61 @@
     const glb = (x.files || []).find(f => isGLB(f.name)), sheetImg = (x.files || []).find(f => /sheet\.jpg$|preview_wide\.jpg$/.test(f.name)), t = thumbOf(x);
     if (glb) loadMV();
     const editable = (x.kind === 'char' || x.kind === 'outfit') && x.spec_path;
-    pesSheet(x.name, `<div style="display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow:auto">
-      ${glb ? `<model-viewer src="${esc(rawURL(glb.path))}?v=${ver(x)}" camera-controls auto-rotate shadow-intensity="1" exposure="1.1" style="width:100%;height:300px;background:radial-gradient(#1d3d8f,#060c1d);border-radius:14px"></model-viewer>` : t ? `<img src="${esc(t)}" style="width:100%;max-height:300px;object-fit:contain;border-radius:14px;background:#0002">` : ''}
+    pesSheet(x.name || KAR[x.kind], `<div style="display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow:auto">
+      ${glb ? `<model-viewer src="${esc(rawURL(glb.path))}?v=${ver(x)}" camera-controls auto-rotate shadow-intensity="1" exposure="1.1" style="width:100%;height:300px;background:var(--s2);border-radius:14px"></model-viewer>` : t ? `<img src="${esc(t)}" style="width:100%;max-height:300px;object-fit:contain;border-radius:14px;background:#0002">` : ''}
       ${sheetImg ? `<img src="${esc(rawURL(sheetImg.path))}?v=${ver(x)}" style="width:100%;border-radius:12px" loading="lazy">` : ''}
-      <div class="stx-row"><span class="chip">${esc(KAR[x.kind] || '')}</span><span class="chip ${x.status === 'ready' ? 'ok' : x.status === 'fix' ? 'bad' : 'n'}">${esc((SST[x.status || 'new'] || SST.new)[0])}</span></div>
+      <div class="stx-row"><span class="chip">${esc(KAR[x.kind] || '')}</span><span class="chip ${x.status === 'ready' ? 'ok' : x.status === 'fix' ? 'bad' : 'n'}">${esc((SST[x.status || 'new'] || SST.new)[0])}</span>${x.mode === 'pro' ? '<span class="chip">💎 احترافي</span>' : ''}</div>
       ${x.error ? `<div class="banner bad">${esc(x.error)}</div>` : ''}
       ${x.desc ? `<div class="mut">${esc(x.desc)}</div>` : ''}
+      ${x.mode === 'pro' && (x.pro_notes || []).length ? `<div class="card" style="padding:10px;gap:4px"><b style="font-size:13px">💎 وش صلّح في البناء الاحترافي</b>${x.pro_notes.map((n, i) => `<div class="mut small">${i + 1}. ${esc(n)}</div>`).join('')}</div>` : ''}
       ${x.source && x.source.page ? `<div class="mut small">الصورة من ${esc(x.source.from || 'النت')}: «${esc(x.source.title || '')}» تصوير ${esc(x.source.creator || 'غير معروف')} · رخصة ${esc(x.source.license || '')} · <a href="${esc(x.source.page)}" target="_blank" rel="noopener">المصدر ↗</a></div>` : ''}
       ${can() ? `<div class="btns" style="flex-wrap:wrap">
         ${editable ? '<button class="btn pri" id="ixEdit">✏️ افتح في المحرّر</button>' : ''}
-        ${BUILDABLE.has(x.kind) && x.status !== 'building' && x.engine !== 'editor' ? `<button class="btn ${editable ? '' : 'pri'}" id="ixBuild">🪄 ${x.status === 'ready' ? 'أعد البناء' : 'حوّله لمجسم'}</button>` : ''}</div>
+        ${BUILDABLE.has(x.kind) && x.status !== 'building' && x.engine !== 'editor' ? `<button class="btn ${editable ? '' : 'pri'}" data-build="quick">🪄 ${x.status === 'ready' ? 'أعد البناء (سريع)' : 'بناء سريع'}</button>${PRO_KINDS.has(x.kind) ? `<button class="btn ${editable || x.mode === 'pro' ? '' : 'pri'}" data-build="pro">💎 بناء احترافي<small style="display:block;font-weight:400;font-size:11px">تقريبًا ريال</small></button>` : ''}` : ''}</div>
         <div class="btns">${glb ? `<a class="btn" href="${esc(rawURL(glb.path))}" target="_blank" rel="noopener" download>⬇️ نزّل المجسم GLB</a>` : ''}<button class="btn ghost" id="ixInfo">✎ الاسم والوصف والملفات</button></div>` : ''}
       <button class="btn ghost" data-close>سكّر</button></div>`, (w, close) => {
       const q1 = (s) => w.querySelector(s);
       if (q1('#ixEdit')) q1('#ixEdit').onclick = () => { close(); openEditor(x, x.kind); };
       if (q1('#ixInfo')) q1('#ixInfo').onclick = () => { close(); studioItem(x, {}); };
-      if (q1('#ixBuild')) q1('#ixBuild').onclick = async () => {
+      w.querySelectorAll('[data-build]').forEach(b => b.onclick = async () => { const pro = b.dataset.build === 'pro';
         if (x.kind === 'place' && !(x.files || []).some(f => isImg(f.name) && !/thumb|preview|backdrop/.test(f.name))) return toast('المكان يحتاج صورة: ارفع صورة من «الاسم والوصف والملفات» أو خلّه يجيبها من النت', 'err');
-        try { x.status = 'queued'; x.error = ''; await saveItem(x); await dispatch('studio_build', x.id, '', 'بناء «' + x.name + '»'); close(); toast('بدأ البناء. يوصلك إشعار لما يجهز (دقيقة إلى ثلاث)', 'ok'); vStudio(); }
+        try { x.status = 'queued'; x.error = ''; x.pro = pro; await saveItem(x); await dispatch('studio_build', x.id, pro ? 'pro' : 'quick', (pro ? 'بناء احترافي «' : 'بناء «') + (x.name || KAR[x.kind]) + '»'); close(); toast(pro ? 'بدأ البناء الاحترافي. ياخذ ٥ إلى ١٠ دقايق ويوصلك إشعار' : 'بدأ البناء. يوصلك إشعار لما يجهز (دقيقة إلى ثلاث)', 'ok'); vStudio(); }
         catch (e) { toast(e.message, 'err'); }
-      };
+      });
     });
   }
 
   // ---------------- from a picture ----------------
+  const PRO_KINDS = new Set(['char', 'prop', 'animal']);
+  const HIDE_AR = { hair: 'الشعر', ear: 'الأذان', nose: 'الخشم', whisker: 'الشوارب', tail: 'الذيل', tailtip: 'طرف الذيل', print: 'الرسمة', beard: 'اللحية', lens: 'النظارة', cap: 'الكاب', beanie: 'الطاقية', ghutra: 'الغترة', hijab: 'الحجاب', crown: 'التاج', hood: 'الكبوس', backpack: 'الشنطة', chain: 'السلسال', shoe: 'الجزمة', sock: 'الشراب', paw: 'الكفوف', sleeve: 'الأكمام', skirt: 'التنورة', waist: 'الخصر' };
+  const modeSeg = (pro) => `<div class="stx-mode"><span class="l">طريقة البناء</span><div class="seg"><button data-md="quick" class="${pro ? '' : 'on'}">🪄 سريع<small>دقيقتين · ١٠ هللات</small></button><button data-md="pro" class="${pro ? 'on' : ''}">💎 احترافي<small>٥ إلى ١٠ دقايق · تقريبًا ريال</small></button></div><div class="mut small" data-mdnote>${pro ? 'يبنيه، ويشوفه من ٤ زوايا، ويقارنه بالصورة ويصلّح، ٣ مرات. يضيف قطع خاصة مو موجودة في الخيارات.' : 'يختار من القطع الجاهزة. أسرع وأرخص.'}</div></div>`;
+  const bindMode = (w, get, set) => { const wrap = w.querySelector('.stx-mode'); if (!wrap) return; wrap.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { set(b.dataset.md === 'pro'); wrap.querySelectorAll('[data-md]').forEach(z => z.classList.toggle('on', z === b)); wrap.querySelector('[data-mdnote]').textContent = get() ? 'يبنيه، ويشوفه من ٤ زوايا، ويقارنه بالصورة ويصلّح، ٣ مرات. يضيف قطع خاصة مو موجودة في الخيارات.' : 'يختار من القطع الجاهزة. أسرع وأرخص.'; }); };
   function kindSeg(sel, kinds = ['char', 'outfit', 'prop', 'animal', 'place']) { return `<div class="seg" style="flex-wrap:wrap">${kinds.map(k => `<button data-fk="${k}" class="${k === sel ? 'on' : ''}">${(SK.find(z => z[0] === k) || [0, 0, ''])[2]} ${KAR[k]}</button>`).join('')}</div>`; }
   function fromPicture() {
-    let kind = BUILDABLE.has(studioKind) ? studioKind : 'char', files = [];
+    let kind = BUILDABLE.has(studioKind) ? studioKind : 'char', files = [], pro = false;
     pesSheet('حوّل صورة لمجسم', `<div style="display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow:auto">
       <span class="l">وش في الصورة؟</span>${kindSeg(kind)}
       <label class="btn" style="text-align:center">📷 اختر الصورة (أو أكثر من زاوية)<input type="file" id="fpF" accept="image/*" multiple hidden></label>
       <div id="fpPrev" class="stx-row" style="flex-wrap:wrap"></div>
-      <label class="l" for="fpN">الاسم</label><input type="text" id="fpN" placeholder="مثلاً: ولد الحارة، جمل، سوق الزل">
+      <label class="l" for="fpN">الاسم (اختياري)</label><input type="text" id="fpN" placeholder="فاضي = يسمّيه من الصورة">
       <label class="l" for="fpD">ملاحظات (اختياري)</label><textarea id="fpD" rows="2" placeholder="أي شي تبيه يركّز عليه: الألوان، العمر، الطول…"></textarea>
-      <div class="mut small">يقرأ الصورة Claude ويبني المجسم على GitHub. تقريبًا ١٠ هللات للصورة. الكاركتر شيت الواضح يطلع أحسن.</div>
+      <div id="fpMode">${PRO_KINDS.has(kind) ? modeSeg(pro) : ''}</div>
+      <div class="mut small">يقرأ الصورة Claude ويبني المجسم على GitHub. الكاركتر شيت الواضح يطلع أحسن.</div>
       <div class="btns"><button class="btn pri" id="fpGo">🪄 ابنِه</button><button class="btn ghost" data-close>إلغاء</button></div></div>`, (w, close) => {
       const q1 = (s) => w.querySelector(s);
-      w.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { w.querySelectorAll('[data-fk]').forEach(z => z.classList.remove('on')); b.classList.add('on'); kind = b.dataset.fk; });
+      const mode = () => { q1('#fpMode').innerHTML = PRO_KINDS.has(kind) ? modeSeg(pro) : ''; bindMode(w, () => pro, v => pro = v); }; mode();
+      w.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { w.querySelectorAll('[data-fk]').forEach(z => z.classList.remove('on')); b.classList.add('on'); kind = b.dataset.fk; mode(); });
       q1('#fpF').onchange = (e) => { files = [...e.target.files].slice(0, 3); q1('#fpPrev').innerHTML = files.map(f => `<img src="${URL.createObjectURL(f)}" style="width:72px;height:72px;object-fit:cover;border-radius:10px">`).join('');
-        if (!q1('#fpN').value) q1('#fpN').value = files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 30); };
+        const guess = files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(); if (!q1('#fpN').value && /[\u0600-\u06ff]{2}|^[a-z ]{3,24}$/i.test(guess) && !/^(img|image|photo|screenshot|dsc|pxl|wa)\b/i.test(guess)) q1('#fpN').value = guess.slice(0, 30); };
       q1('#fpGo').onclick = async () => {
-        const name = q1('#fpN').value.trim(); if (!files.length) return toast('اختر صورة', 'err'); if (!name) return toast('اكتب اسم', 'err');
+        const name = q1('#fpN').value.trim(); if (!files.length) return toast('اختر صورة', 'err');
         const b = q1('#fpGo'); b.disabled = true;
         try {
-          const x = { id: newId(name), kind, name, desc: q1('#fpD').value.trim(), tags: [], colors: [], files: [], status: 'queued' };
+          const x = { id: newId(name), kind, name, desc: q1('#fpD').value.trim(), tags: [], colors: [], files: [], status: 'queued', auto_name: !name, pro: pro && PRO_KINDS.has(kind) };
           for (let i = 0; i < files.length; i++) { b.innerHTML = `<span class="spin"></span> رفع ${i + 1}/${files.length}`;
             const blob = await shrink(files[i]), path = `studio/${kind}/${x.id}/in${i + 1}.jpg`;
             await putRaw(path, await blobB64(blob), 'studio: ' + name); x.files.push({ name: `in${i + 1}.jpg`, path, size: blob.size }); }
-          await saveItem(x); await dispatch('studio_build', x.id, '', 'بناء «' + name + '»');
+          await saveItem(x); await dispatch('studio_build', x.id, x.pro ? 'pro' : 'quick', (x.pro ? 'بناء احترافي «' : 'بناء «') + (name || KAR[kind]) + '»');
           studioKind = kind; close(); toast('وصلت. يوصلك إشعار لما يجهز المجسم', 'ok'); vStudio();
         } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = '🪄 ابنِه'; }
       };
@@ -222,21 +226,22 @@
 
   // ---------------- from the internet / from a name ----------------
   function fromWeb(name = '', kind = 'prop') {
-    kind = BUILDABLE.has(kind) ? kind : 'prop';
+    kind = BUILDABLE.has(kind) ? kind : 'prop'; let pro = false;
     pesSheet('جيبه من النت أو صمّمه من اسمه', `<div style="display:flex;flex-direction:column;gap:10px">
       ${kindSeg(kind)}
       <label class="l" for="fwN">وش هو؟</label><input type="text" id="fwN" value="${esc(name)}" placeholder="مثلاً: دلة قهوة، صقر، خيمة بدوية، شرطي">
       <label class="l" for="fwD">وصف (اختياري)</label><textarea id="fwD" rows="2" placeholder="اللون، الحجم، الشكل…"></textarea>
-      <div class="mut small" id="fwHint"></div>
+      <div id="fwMode"></div><div class="mut small" id="fwHint"></div>
       <div class="btns"><button class="btn pri" id="fwGo">🌐 ابدأ</button><button class="btn ghost" data-close>إلغاء</button></div></div>`, (w, close) => {
       const q1 = (s) => w.querySelector(s);
       const hint = () => { q1('#fwHint').textContent = (kind === 'char' || kind === 'outfit') ? 'الشخصيات والملابس تتصمم من الوصف (ما نسحب صور ناس من النت).' : 'يدوّر صورة مجانية مسموح استخدامها (Openverse وWikimedia)، يختار أوضح وحدة ويبنيها، ويحفظ اسم صاحب الصورة.'; };
-      hint();
-      w.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { w.querySelectorAll('[data-fk]').forEach(z => z.classList.remove('on')); b.classList.add('on'); kind = b.dataset.fk; hint(); });
+      const mode = () => { q1('#fwMode').innerHTML = PRO_KINDS.has(kind) ? modeSeg(pro) : ''; bindMode(w, () => pro, v => pro = v); };
+      hint(); mode();
+      w.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { w.querySelectorAll('[data-fk]').forEach(z => z.classList.remove('on')); b.classList.add('on'); kind = b.dataset.fk; hint(); mode(); });
       q1('#fwGo').onclick = async () => {
         const nm = q1('#fwN').value.trim(); if (!nm) return toast('اكتب الاسم', 'err');
-        try { const x = { id: newId(nm), kind, name: nm, desc: q1('#fwD').value.trim(), tags: [], colors: [], files: [], status: 'queued', source_wanted: 'web' };
-          await saveItem(x); await dispatch(kind === 'char' || kind === 'outfit' ? 'studio_build' : 'studio_fetch', x.id, '', 'تجهيز «' + nm + '»');
+        try { const x = { id: newId(nm), kind, name: nm, desc: q1('#fwD').value.trim(), tags: [], colors: [], files: [], status: 'queued', source_wanted: 'web', pro: pro && PRO_KINDS.has(kind) };
+          await saveItem(x); await dispatch(kind === 'char' || kind === 'outfit' ? 'studio_build' : 'studio_fetch', x.id, kind === 'char' || kind === 'outfit' ? (x.pro ? 'pro' : 'quick') : '', 'تجهيز «' + nm + '»');
           studioKind = kind; studioQ = ''; close(); toast('بدأ. يوصلك إشعار لما يجهز', 'ok'); vStudio(); }
         catch (e) { toast(e.message, 'err'); }
       };
@@ -301,6 +306,7 @@
       <label class="btn pri" style="text-align:center">📦 اختر الملفات<input type="file" id="bkF" multiple accept=".zip,.xlsx,.xls,.csv,image/*,.glb,.gltf" hidden></label>
       <div id="bkS"></div><div class="stx-tbl" id="bkL"></div>
       <div class="tg" id="bkAutoW" style="display:none;justify-content:space-between;align-items:center"><span>🪄 ابنِ المجسمات تلقائيًا بعد الرفع</span><input type="checkbox" id="bkAuto" checked style="width:22px;height:22px"></div>
+      <div class="tg" id="bkProW" style="display:none;justify-content:space-between;align-items:center"><span>💎 بناء احترافي للشخصيات والأغراض والحيوانات<br><small class="mut">تقريبًا ريال للعنصر بدل ١٠ هللات</small></span><input type="checkbox" id="bkPro" style="width:22px;height:22px"></div>
       <div class="btns"><button class="btn pri" id="bkGo" disabled>استورد</button><button class="btn ghost" data-close>إلغاء</button></div></div>`, (w, close) => {
       const q1 = (s) => w.querySelector(s);
       q1('#bkT').onclick = () => templateFile().catch(e => toast(e.message, 'err'));
@@ -312,11 +318,11 @@
           const build = rows.filter(x => BUILDABLE.has(x.kind) && !(x.file && isGLB(x.file.name)));
           q1('#bkS').innerHTML = rows.length ? `<div class="banner ok">${rows.length} عنصر: ${Object.entries(by).map(([k, n]) => `${KAR[k]} ${n}`).join('، ')}${r.hadTable ? '' : ' (بدون إكسل: الأسماء من أسماء الملفات)'}<br>البناء التلقائي تقريبًا ${Math.max(1, Math.round(build.length * 0.12 * 10) / 10)} ريال</div>${rows.some(x => x.missing) ? `<div class="banner bad">صور مذكورة في الإكسل وما لقيتها: ${esc(rows.filter(x => x.missing).map(x => x.missing).join('، '))}</div>` : ''}` : '<div class="banner bad">ما لقيت شي أقدر أستورده</div>';
           q1('#bkL').innerHTML = rows.slice(0, 80).map(x => `<div>${x.file && isImg(x.file.name) ? `<img src="${URL.createObjectURL(x.file.blob)}">` : `<div style="width:44px;height:44px;display:grid;place-items:center">${x.file ? '📦' : x.web ? '🌐' : '✍️'}</div>`}<div class="grow"><b style="font-size:14px">${esc(x.name)}</b><div class="mut small">${esc((x.desc || '').slice(0, 60))}</div></div><span class="stx-pill">${esc(KAR[x.kind])}</span></div>`).join('') + (rows.length > 80 ? `<div class="mut small">و${rows.length - 80} غيرها…</div>` : '');
-          q1('#bkAutoW').style.display = rows.length ? 'flex' : 'none'; q1('#bkGo').disabled = !rows.length;
+          q1('#bkAutoW').style.display = rows.length ? 'flex' : 'none'; q1('#bkProW').style.display = rows.some(x => PRO_KINDS.has(x.kind)) ? 'flex' : 'none'; q1('#bkGo').disabled = !rows.length;
         } catch (err) { q1('#bkS').innerHTML = `<div class="banner bad">${esc(err.message)}</div>`; }
       };
       q1('#bkGo').onclick = async () => {
-        const b = q1('#bkGo'), auto = q1('#bkAuto').checked; b.disabled = true; const out = [];
+        const b = q1('#bkGo'), auto = q1('#bkAuto').checked, proAll = q1('#bkPro').checked; b.disabled = true; const out = [];
         try {
           for (let i = 0; i < rows.length; i++) {
             const r = rows[i]; b.innerHTML = `<span class="spin"></span> ${i + 1}/${rows.length}`;
@@ -325,7 +331,7 @@
               const glb = isGLB(r.file.name), blob = glb ? r.file.blob : await shrink(r.file.blob), name = glb ? r.file.name.replace(/[^\w.\-]+/g, '_') : 'in1.jpg', path = `studio/${x.kind}/${x.id}/${name}`;
               await putRaw(path, await blobB64(blob), 'studio import: ' + r.name); x.files.push({ name, path, size: blob.size }); if (glb) x.status = 'ready';
             }
-            if (auto && x.status !== 'ready' && BUILDABLE.has(x.kind) && (r.file || r.web || x.kind === 'char' || x.kind === 'outfit' || r.desc)) { x.status = 'queued'; if (!r.file && (r.web || x.kind !== 'char')) x.source_wanted = 'web'; }
+            if (auto && x.status !== 'ready' && BUILDABLE.has(x.kind) && (r.file || r.web || x.kind === 'char' || x.kind === 'outfit' || r.desc)) { x.status = 'queued'; if (!r.file && (r.web || x.kind !== 'char')) x.source_wanted = 'web'; if (proAll && PRO_KINDS.has(x.kind)) x.pro = true; }
             x.created = x.updated = new Date().toISOString(); out.push(x);
             if (out.length % 10 === 0) await addItems(out.slice(-10));   // save as we go, so a dropped connection keeps what was uploaded
           }
@@ -354,6 +360,7 @@
     const outfit = mode === 'outfit';
     const MANNEQUIN = { body: { height: 1.6 }, skin: '#C9A27E', hair: { style: 'short', color: '#2A221C' }, face: { brows: 'thin' } };
     spec = L.withDefaults(outfit ? { ...(spec || {}), ...MANNEQUIN } : (spec || {}));
+    if (spec.extras.glasses === true) spec.extras.glasses = 'round'; if (spec.extras.glasses === false) spec.extras.glasses = 'none';
     let name = item ? item.name : (outfit ? 'طقم جديد' : 'شخصية جديدة');
     const hist = [JSON.stringify(spec)]; let hpos = 0;
     const el = document.createElement('div'); el.id = 'ped';
@@ -367,13 +374,15 @@
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     history.pushState({ ped: 1 }, '', location.href);
     const q = (s) => el.querySelector(s);
-    const cv = q('#pC'), stg = L.makeStage(cv, { backdrop: 'arena', keep: true, fitFull: 1.2 });
-    let ch = null, pose = 'idle', expr = 'neutral', spin = true, camMode = 'full', bgs = Object.keys(L.BACKDROPS), bgi = 0, t0 = performance.now(), alive = true, dirty = false;
+    const cs = getComputedStyle(document.body), cvar = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
+    L.BACKDROPS.app = { name: 'ألوان التطبيق', top: cvar('--s1', '#f4efe8'), bottom: cvar('--bg', '#e6ddd1'), floor: cvar('--s2', '#e6ddd1'), ring: cvar('--acc', '#c0703a'), spot: false };
+    const cv = q('#pC'), stg = L.makeStage(cv, { backdrop: 'app', keep: true, fitFull: 1.2 });
+    let ch = null, pose = 'idle', expr = 'neutral', spin = true, camMode = 'full', bgs = ['app', ...Object.keys(L.BACKDROPS).filter(k => k !== 'app')], bgi = 0, t0 = performance.now(), alive = true, dirty = false;
     const resize = () => { const r = q('.pstage').getBoundingClientRect(); stg.size(Math.max(10, r.width), Math.max(10, r.height)); if (ch) stg.frame(ch.height, camMode); };
     const rebuild = () => { const old = ch; ch = L.buildCharacter(spec, { faceRes: 1024 }); L.addInk(ch.root, 0.0045); stg.setSubject(ch.root); if (old) old.dispose(); stg.frame(ch.height, camMode); stat(); };
     let rbT = 0, rbPending = false;
     const soon = () => { if (rbPending) return; rbPending = true; const wait = Math.max(0, 90 - (performance.now() - rbT)); setTimeout(() => { rbPending = false; rbT = performance.now(); rebuild(); }, wait); };
-    const stat = () => { q('#pStat').innerHTML = outfit ? `<div>طقم</div><b>${esc(L.OPTIONS.top.find(o => o[0] === spec.top.type)?.[1] || '')}</b>` : `<div>الطول</div><b>${Math.round(spec.body.height * 100)} سم</b><div style="font-size:11px;color:#9fb0d6">${spec.body.height < 1.4 ? 'طفل' : spec.body.height < 1.65 ? 'شاب' : 'كبير'}</div>`; };
+    const stat = () => { const sp = (L.OPTIONS.species || []).find(o => o[0] === spec.species); q('#pStat').innerHTML = outfit ? `<div>طقم</div><b>${esc(L.OPTIONS.top.find(o => o[0] === spec.top.type)?.[1] || '')}</b>` : `<div>الطول</div><b>${Math.round(spec.body.height * 100)} سم</b><div style="font-size:11px">${sp && spec.species !== 'human' ? esc(sp[1]) + ' · ' : ''}${spec.body.height < 1.4 ? 'صغير' : spec.body.height < 1.65 ? 'شاب' : 'كبير'}</div>`; };
     const push = () => { const s = JSON.stringify(spec); if (s === hist[hpos]) return; hist.splice(hpos + 1); hist.push(s); if (hist.length > 80) hist.shift(); hpos = hist.length - 1; dirty = true; undoState(); };
     const undoState = () => { q('#pUndo').disabled = hpos <= 0; q('#pRedo').disabled = hpos >= hist.length - 1; };
     const change = (path, v, live) => { set(spec, path, v); if (path === 'top.type' && ['thobe', 'abaya', 'dress'].includes(v)) spec.bottom.type = 'none'; if (path === 'top.type' && !['thobe', 'abaya', 'dress'].includes(v) && spec.bottom.type === 'none') spec.bottom.type = 'joggers'; soon(); if (!live) { push(); panel(); } };
@@ -387,14 +396,14 @@
     let wardrobe = null;
     const panel = async () => {
       const O = L.OPTIONS, P = q('#pP'); let h = '';
-      if (tab === 'body') h = sl('الطول', 'body.height', 0.9, 1.95, 0.01, cm) + sl('حجم الراس', 'body.head', 0.85, 1.2, 0.01, pct) + sl('عرض الجسم', 'body.build', 0.8, 1.4, 0.01, pct) + sl('طول الرجول', 'body.legs', 0.85, 1.2, 0.01, pct) + sl('طول اليدين', 'body.arms', 0.9, 1.1, 0.01, pct) + sl('الكرش', 'body.belly', 0, 1, 0.01, pct) + sw('لون البشرة', 'skin', 'skin') + sl('حجم الأذن', 'ears', 0.9, 2.1, 0.01, pct);
+      if (tab === 'body') h = chips('النوع', 'species', O.species) + (spec.species && spec.species !== 'human' ? sw('لون الخطم (حول الفم)', 'animal.muzzle', 'cloth') + sw('لون الخشم والأذن من داخل', 'animal.nose', 'cloth') + `<div class="pgrp">${tg('شوارب', 'animal.whiskers')}${tg('خطوط على الراس', 'animal.stripes')}</div>` + (spec.animal && spec.animal.stripes ? sw('لون الخطوط', 'animal.stripe', 'hair') : '') : '') + sl('الطول', 'body.height', 0.9, 1.95, 0.01, cm) + sl('حجم الراس', 'body.head', 0.85, 1.2, 0.01, pct) + sl('عرض الجسم', 'body.build', 0.8, 1.4, 0.01, pct) + sl('طول الرجول', 'body.legs', 0.85, 1.2, 0.01, pct) + sl('طول اليدين', 'body.arms', 0.9, 1.1, 0.01, pct) + sl('الكرش', 'body.belly', 0, 1, 0.01, pct) + sw(spec.species && spec.species !== 'human' ? 'لون الفرو' : 'لون البشرة', 'skin', spec.species && spec.species !== 'human' ? 'hair' : 'skin') + sl('حجم الأذن', 'ears', 0.9, 2.1, 0.01, pct);
       if (tab === 'face') h = chips('العيون', 'face.eyes', O.eyes) + sw('لون العين', 'face.eye', 'eye') + chips('الحواجب', 'face.brows', O.brows) + chips('الخشم', 'face.nose', O.nose) + `<div class="pgrp">${tg('رموش', 'face.lashes')}${tg('خدود وردية', 'face.blush')}${tg('نمش', 'face.freckles')}</div>`;
       if (tab === 'hair') h = chips('التسريحة', 'hair.style', O.hair) + sw('لون الشعر', 'hair.color', 'hair') + `<div class="pgrp">${tg('تدريج على الجوانب', 'hair.fade')}</div>` + chips('اللحية', 'extras.beard', O.beard) + `<div class="pgrp">${tg('شنب', 'extras.mustache')}</div>`;
       if (tab === 'top') h = chips('النوع', 'top.type', O.top) + sw('اللون', 'top.color') + chips('الرسمة', 'top.print', O.print) + sw('لون الرسمة / الخطوط', 'top.color2') + chips('الأكمام', 'top.sleeves', O.sleeves);
       if (tab === 'bottom') h = chips('النوع', 'bottom.type', O.bottom) + sw('اللون', 'bottom.color') + `<div class="pgrp">${tg('أساور تحت (كفة)', 'bottom.cuffs')}</div>` + sw('الشراب', 'socks.color') + sw('خط الشراب', 'socks.stripe', 'cloth', true);
       if (tab === 'shoes') h = chips('النوع', 'shoes.type', O.shoes) + sw('اللون', 'shoes.color') + sw('الأطراف', 'shoes.trim') + sw('النعل', 'shoes.sole');
       if (tab === 'head') h = chips('على الراس', 'headwear.type', O.headwear) + sw('اللون (أبيض = غترة، أحمر = شماغ)', 'headwear.color') + sw('اللون الثاني (العقال، الحافة)', 'headwear.color2');
-      if (tab === 'acc') h = `<div class="pgrp">${tg('سلسال', 'extras.chain')}${tg('نظارة', 'extras.glasses')}${tg('ساعة', 'extras.watch')}${tg('شنطة ظهر', 'extras.backpack')}${tg('حلق', 'extras.earring')}</div>`;
+      if (tab === 'acc') h = ((spec.addons || []).length || (spec.faceMarks || []).length ? `<div class="pgrp"><div class="phd">💎 قطع خاصة من البناء الاحترافي<em>${(spec.addons || []).length}</em></div><div class="pnote">أشكال صممها له Claude فوق القطع الجاهزة${(spec.hide || []).length ? '، وشال: ' + esc(spec.hide.map(h => HIDE_AR[h] || h).join('، ')) : ''}.</div><div class="pchips"><button data-strip="1"><span>شيلها وارجع للقطع الجاهزة</span></button></div></div>` : '') + chips('النظارة', 'extras.glasses', O.glasses) + (spec.extras.glasses === 'sun' ? sw('لون إطار النظارة', 'extras.glassesColor', 'cloth') : '') + `<div class="pgrp">${tg('سلسال', 'extras.chain')}${tg('ساعة', 'extras.watch')}${tg('شنطة ظهر', 'extras.backpack')}${tg('حلق', 'extras.earring')}</div>`;
       if (tab === 'move') h = `<div class="pgrp"><div class="phd">الحركة</div><div class="pchips">${POSES.map(([k, t]) => `<button data-pose="${k}" class="${pose === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pgrp"><div class="phd">التعبير</div><div class="pchips">${L.EXPRESSIONS.map(([k, t]) => `<button data-ex="${k}" class="${expr === k ? 'on' : ''}"><span>${t}</span></button>`).join('')}</div></div><div class="pnote">المجسم ينحفظ بمفاصل مسمّاة (الكتف، الكوع، الركبة…) عشان يتحرك في الحلقات.</div>`;
       if (tab === 'ward') {
         h = '<div class="pnote">الأطقم اللي صممتها أو رفعتها في «ملابس». اضغط على طقم يلبسه.</div><div class="pward" id="pWard"><span class="spin"></span></div>';
@@ -407,6 +416,7 @@
       P.querySelectorAll('[data-r]').forEach(r => { const f = r.dataset.fmt === 'p' ? pct : r.dataset.fmt === 'cm' ? cm : (v) => v.toFixed(2);
         r.oninput = () => { const v = +r.value; r.style.setProperty('--v', ((v - r.min) / (r.max - r.min) * 100).toFixed(1) + '%'); P.querySelector(`[data-o="${r.dataset.r}"]`).textContent = f(v); change(r.dataset.r, v, true); };
         r.onchange = () => { push(); }; });
+      P.querySelectorAll('[data-strip]').forEach(b => b.onclick = () => { delete spec.addons; delete spec.hide; delete spec.faceMarks; if (spec.top.print === 'custom') spec.top.print = 'none'; soon(); push(); panel(); });
       P.querySelectorAll('[data-pose]').forEach(b => b.onclick = () => { pose = b.dataset.pose; panel(); });
       P.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { expr = b.dataset.ex; strip(); panel(); });
       if (tab === 'ward') {
@@ -457,7 +467,7 @@
         const kind = outfit ? 'outfit' : 'char', x = item ? JSON.parse(JSON.stringify(item)) : { id: newId(name), kind, tags: [], colors: [], files: [] };
         x.name = name; x.kind = kind;
         const saveSpec = outfit ? Object.fromEntries(['top', 'bottom', 'socks', 'shoes', 'headwear', 'extras'].map(k => [k, spec[k]])) : { ...spec, name };
-        const pics = await L.characterPictures(spec), glb = await L.toGLB(pics.model.root);
+        const pics = await L.characterPictures(spec, { thumbBackdrop: 'app' }), glb = await L.toGLB(pics.model.root);
         const folder = `studio/${kind}/${x.id}`, files = [['model.glb', await blobB64(new Blob([glb]))], ['sheet.jpg', dataB64(pics.sheet)], ['thumb.jpg', dataB64(pics.thumb)], ['spec.json', b64enc(JSON.stringify(saveSpec, null, 1))]];
         for (let i = 0; i < files.length; i++) { msg(`أرفع ${i + 1}/${files.length}`); await putRaw(`${folder}/${files[i][0]}`, files[i][1], 'studio editor: ' + name); }
         x.files = (x.files || []).filter(f => !files.some(([n]) => n === f.name)).concat(files.map(([n, b]) => ({ name: n, path: `${folder}/${n}`, size: Math.round(b.length * 0.75), auto: true })));
