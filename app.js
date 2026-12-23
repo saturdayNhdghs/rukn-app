@@ -165,6 +165,21 @@ function bindCine(s, core) {
     save({ profile: b.dataset.cp }, 'تغيّر المستوى').then(() => { $('#cineBox').innerHTML = cineCard(s, core.st); bindCine(s, core); }); });
   $('#cineSv').onclick = () => { const v = Math.max(10, +$('#cineCap').value || 100); save({ monthly_sar: v }, `الحد صار ${v} ريال بالشهر`).then(() => { $('#cineBox').innerHTML = cineCard(s, core.st); bindCine(s, core); }); };
 }
+function balancesCard(s, st) {   // the two balances at a glance: Claude credit and ElevenLabs characters
+  const u = (st && st.usage) || {}, t = u.total || {}, mon = new Date().toISOString().slice(0, 7), m = u[mon] || {};
+  const perEp = t.runs ? t.cost / Math.max(1, t.runs) : 0;
+  const left = s.credit_usd ? +s.credit_usd - ((t.cost || 0) - (+s.credit_base || 0)) : null;
+  const e = (st && st.eleven) || null, perChars = 1300;
+  const cl = left !== null ? `باقي تقريباً <b>${num((Math.max(0, left) * 3.75).toFixed(1))} ريال</b>${perEp ? ` · يكفي ~${num(Math.floor(Math.max(0, left) / perEp))} شغلة` : ''}`
+    : `صرفت هذا الشهر <b>${num(((m.cost || 0) * 3.75).toFixed(1))} ريال</b> · <a href="#settings">اكتب كم شحنت</a> عشان يحسب الباقي`;
+  const el = e ? `باقي <b>${num(e.left)}</b> حرف من ${num(e.limit)} · يكفي ~${num(Math.floor(e.left / perChars))} حلقة${e.reset ? ` · يتجدد ${new Date(e.reset * 1000).toLocaleDateString('ar-SA', { day: 'numeric', month: 'long' })}` : ''}`
+    : 'يظهر بعد أول تشغيل يستخدم الأصوات';
+  return `<div class="card"><b>الرصيد</b>
+    <div class="row" style="gap:8px"><span class="grow">🤖 Claude: ${cl}</span></div>
+    <div class="row" style="gap:8px"><span class="grow">🔊 ElevenLabs: ${el}</span></div>
+    ${left !== null && left < 1 ? `<div class="banner">رصيد Claude قرب يخلص. اشحن من console.anthropic.com</div>` : ''}
+    ${e && e.left < perChars * 2 ? `<div class="banner">حروف ElevenLabs قربت تخلص هذا الشهر</div>` : ''}</div>`;
+}
 function usageCard(s, st) {
   const u = (st && st.usage) || {}; const mon = new Date().toISOString().slice(0, 7); const m = u[mon] || {}; const t = u.total || {};
   const perEp = t.runs ? t.cost / Math.max(1, t.runs) : 0;
@@ -175,7 +190,8 @@ function usageCard(s, st) {
     <div class="mut small">داخل: ${kTok(t.in)} · طالع: ${kTok(t.out)}${t.free ? ' · النموذج المجاني: ' + kTok(t.free) + ' (ببلاش)' : ''} · متوسط الشغلة: ${usd(perEp)}</div>
     ${left !== null ? `<div class="banner ${left < 0.5 ? '' : 'ok'}">الباقي من رصيدك تقريبًا: <b>${usd(Math.max(0, left))}</b>${perEp ? ` · يكفي حوالي ${num(Math.floor(Math.max(0, left) / perEp))} شغلة` : ''}</div>` : ''}
     <label class="l" for="cred">كم شحنت رصيد Claude؟ (دولار)</label><div class="row"><input type="number" id="cred" min="0" step="1" value="${esc(s.credit_usd || '')}" placeholder="مثلاً: 5" class="grow"><button class="btn sm pri" id="credSv">احفظ</button></div>
-    <div class="mut small">الحساب تقريبي من عدد التوكنز وأسعار Anthropic. الرصيد الرسمي في console.anthropic.com</div>`;
+    <div class="mut small">الحساب تقريبي من عدد التوكنز وأسعار Anthropic. الرصيد الرسمي في console.anthropic.com</div>
+    ${st && st.eleven ? `<div class="mut small" style="margin-top:8px">🔊 ElevenLabs (${esc(st.eleven.plan || '')}): مستخدم ${num(st.eleven.used)} من ${num(st.eleven.limit)} حرف هذا الشهر · باقي ${num(st.eleven.left)}</div>` : ''}`;
 }
 function hex2hsl(h) {
   let [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let hh = 0, s = 0; const l = (mx + mn) / 2;
@@ -1195,6 +1211,7 @@ async function vHome() {
   document.title = appName();
   page(`<button class="procbtn" id="procBtn" aria-label="العمليات"><span class="dot"></span>العمليات</button><div class="hero"><div class="grow"><div class="hi">${greet()}</div><h1>${esc(appName())}</h1><div class="sub">${tm ? 'حلقة اليوم ' + (STATUS[tm.status] || [''])[0] : 'كل يوم قصة جديدة'}</div></div>${heroArt()}</div>
     ${todayHtml}
+    ${balancesCard(s, st)}
     ${left <= (s.alert_threshold || 2) ? `<a class="banner" href="#add">${ICON.warn}<span class="grow">القائمة قربت تخلص: باقي ${num(left)} مقاطع</span><b>أضف</b></a>` : ''}
     <div class="grid3"><div class="stat"><b>${num(left)}</b><span class="mut small">في القائمة</span></div>
       <div class="stat"><b>${num(q.ideas.length)}</b><span class="mut small">أفكار</span></div>
@@ -1366,7 +1383,7 @@ async function vEditor(id) {
     ${sw('mascot', m.mascot_outro !== false, 'شخصية القناة في الختام', 'تقول كلمتك ثم: اشترك عشان يوصلك الجديد')}
     <div class="card"><label class="l" for="style">الستايل</label><select id="style">${styleOpts.map(([v, t]) => `<option value="${esc(v)}" ${m.style === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div id="qWrap"><span class="l">دقة الـ3D</span><div class="seg">${QUAL.map(([v, t]) => `<button data-eq="${v}" class="${(m.q3d || core.s.quality_3d || 'high') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-      <div class="mut small" id="eta"></div>${m.engine_used === 'free' && m.cine_why ? `<div class="banner">انرسمت بالمحرك المجاني بدل السينمائي: ${esc(m.cine_why)}</div>` : ''}${m.gen_cost ? `<div class="mut small">✦ الصور والفيديو السينمائي: ${(m.gen_cost.usd * 3.75).toFixed(2)} ريال (صور ${((m.gen_cost.img + (m.gen_cost.retries || 0)) * 3.75).toFixed(2)} · فيديو ${(m.gen_cost.video * 3.75).toFixed(2)})</div>` : ''}${m.usage ? `<div class="mut small">🔢 استهلاك هذي الحلقة: ${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن · ${usd(m.usage.cost || 0)}${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
+      <div class="mut small" id="eta"></div>${m.engine_used === 'free' && m.cine_why ? `<div class="banner">انرسمت بالمحرك المجاني بدل السينمائي: ${esc(m.cine_why)}</div>` : ''}${m.gen_cost ? `<div class="mut small">✦ الصور والفيديو السينمائي: ${(m.gen_cost.usd * 3.75).toFixed(2)} ريال (صور ${((m.gen_cost.img + (m.gen_cost.retries || 0)) * 3.75).toFixed(2)} · فيديو ${(m.gen_cost.video * 3.75).toFixed(2)})</div>` : ''}${m.usage ? `<div class="mut small">💰 تكلفة هذي الحلقة على Claude: <b>${num(((m.usage.cost || 0) * 3.75).toFixed(2))} ريال</b> (${kTok((m.usage.in || 0) + (m.usage.out || 0))} توكن)${m.usage.free ? ' · مجاني: ' + kTok(m.usage.free) : ''}</div>` : ''}</div>
     <div class="card"><span class="l">المؤثرات الصوتية في هذي الحلقة</span><div class="seg">${[['off', 'بدون'], ['light', 'خفيفة'], ['normal', 'واضحة']].map(([v, t]) => `<button data-esx="${v}" class="${(m.sfx_level || core.s.sfx_level || 'light') === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <button class="btn" id="remix">طبّق على الصوت بس (دقيقتين)</button><div class="mut small">يغيّر الصوت بدون ما يعيد رسم الحلقة.</div></div>
     ${m.story ? `<div class="card"><button class="btn" id="revoice">🎙 أعد صوت الراوي بس</button><div class="mut small">يسجّل القصة من جديد بصوت ElevenLabs (لو المفتاح موجود) ويرسمها بنفس المشاهد، بدون ما يكتب قصة جديدة.</div></div>` : ''}
